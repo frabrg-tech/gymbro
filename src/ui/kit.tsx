@@ -15,6 +15,7 @@ export function NumberField({ label, value, onChange, suffix, hideLabel = false,
 }) {
   const id = useId()
   const [draft, setDraft] = useState<string | null>(null)
+  const before = useRef(value)
   const settled = value === null ? '' : String(Math.round(value * 100) / 100)
   return (
     <div className="field">
@@ -30,10 +31,16 @@ export function NumberField({ label, value, onChange, suffix, hideLabel = false,
           aria-describedby={error ? `${id}-error` : undefined}
           value={draft ?? settled}
           onFocus={(e) => {
+            before.current = value
             setDraft(settled)
             e.target.select()
           }}
-          onBlur={() => setDraft(null)}
+          onBlur={() => {
+            // Deleting digit by digit saves the shorter numbers on the way. If the owner keeps a value
+            // even when the field is emptied, go back to the one from before the edit.
+            if (draft?.trim() === '' && value !== null && value !== before.current) onChange(before.current)
+            setDraft(null)
+          }}
           onChange={(e) => {
             const text = e.target.value
             setDraft(text)

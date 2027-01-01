@@ -28,7 +28,7 @@ export function startingKg(e: Exercise, p: Profile, bodyKg: number, now: number)
 
 interface Session {
   kg: number
-  /** Worst set at the top weight. */
+  /** Worst set at that weight. */
   worst: number
   complete: boolean
   entry: Entry
@@ -38,9 +38,12 @@ interface Session {
 function summarise(entry: Entry, at: number): Session | null {
   const done = entry.sets.filter((s) => s.done && s.amount > 0)
   if (!done.length) return null
-  const kg = Math.max(...done.map((s) => s.kg))
-  const top = done.filter((s) => s.kg === kg)
-  return { kg, worst: Math.min(...top.map((s) => s.amount)), complete: top.length >= entry.slot.sets, entry, at }
+  const top = Math.max(...done.map((s) => s.kg))
+  // Someone who took weight off during the exercise found the right weight at the end.
+  const kg = done.at(-1)!.kg
+  const counted = done.filter((s) => s.kg === kg)
+  const complete = (kg < top ? done : counted).length >= entry.slot.sets
+  return { kg, worst: Math.min(...counted.map((s) => s.amount)), complete, entry, at }
 }
 
 /** Newest first. */
@@ -53,6 +56,18 @@ export function sessionsOf(exerciseId: string, finished: Workout[]): Session[] {
 
 const LAYOFF_DAYS = 21
 const LONG_LAYOFF_DAYS = 60
+
+/**
+ * Measured from any workout, because with few sessions a week an exercise can take a month to come round again.
+ * One exercise left out for a long time still restarts lighter.
+ */
+function layoff(lastAt: number, finished: Workout[], now: number): { cut: number; days: number } | null {
+  const days = (at: number) => Math.floor((now - at) / DAY_MS)
+  const idle = days(Math.max(...finished.map((w) => w.finishedAt ?? 0)))
+  if (idle >= LAYOFF_DAYS) return { cut: idle >= LONG_LAYOFF_DAYS ? 0.8 : 0.9, days: idle }
+  return days(lastAt) >= LONG_LAYOFF_DAYS ? { cut: 0.9, days: days(lastAt) } : null
+}
+
 const MAX_FREE_REPS = 30
 const MAX_HOLD_SEC = 120
 
@@ -68,19 +83,23 @@ export function advise(slot: Slot, finished: Workout[], p: Profile, bodyKg: numb
     return { kind: 'first_time', kg, amount: slot.min, reason }
   }
 
-  const away = Math.floor((now - last.at) / DAY_MS)
-  if (away >= LAYOFF_DAYS) {
-    const cut = away >= LONG_LAYOFF_DAYS ? 0.8 : 0.9
-    const kg = last.kg > 0 ? toLoadable(e, last.kg * cut) : 0
-    return { kind: 'welcome_back', kg, amount: slot.min, reason: `${away} days since you last did this. Start a little lighter and you will be back quickly.` }
+  const away = layoff(last.at, finished, now)
+  if (away) {
+    const kg = last.kg > 0 ? toLoadable(e, last.kg * away.cut) : 0
+    return { kind: 'welcome_back', kg, amount: slot.min, reason: `${away.days} days away from this. Start a little lighter and you will be back quickly.` }
   }
 
   const unloaded = e.load === 'bodyweight' && last.kg === 0
   const { effort } = last.entry
-  const failed = last.worst < slot.min
+  const cap = !unloaded ? slot.max : e.timed ? MAX_HOLD_SEC : MAX_FREE_REPS
+  const missed = (s: Session) => s.worst < s.entry.slot.min
 
-  if (failed) {
-    const stuck = before && before.kg <= last.kg && before.worst < slot.min
+  if (last.worst < slot.min) {
+    if (!missed(last) && last.kg > floorKg(e)) {
+      const kg = toLoadable(e, (last.kg * (1 + last.worst / 30)) / (1 + (slot.min + 2) / 30))
+      return { kind: 'deload', kg, amount: slot.min, reason: `Your plan now uses ${slot.min} to ${slot.max} ${unit}, so the weight is set to match.` }
+    }
+    const stuck = before && before.kg <= last.kg && missed(last) && missed(before)
     if (stuck && !unloaded && last.kg > floorKg(e)) {
       return { kind: 'deload', kg: toLoadable(e, Math.min(last.kg * 0.9, last.kg - e.step)), amount: slot.min, reason: `Two sessions below ${slot.min} ${unit}. Drop 10%, get clean reps, then build up again.` }
     }
@@ -88,15 +107,14 @@ export function advise(slot: Slot, finished: Workout[], p: Profile, bodyKg: numb
     return { kind: 'repeat', kg: last.kg, amount, reason: `Last time one set stopped at ${last.worst}. Same weight, aim for ${amount} ${unit} in every set.` }
   }
   if (!last.complete) {
-    return { kind: 'repeat', kg: last.kg, amount: Math.min(slot.max, last.worst), reason: `You did not do all ${slot.sets} sets at the top weight last time. Finish them all today.` }
+    return { kind: 'repeat', kg: last.kg, amount: Math.min(cap, last.worst), reason: `You did not do all ${slot.sets} sets at this weight last time. Finish them all today.` }
   }
   if (effort === 'brutal') {
-    return { kind: 'repeat', kg: last.kg, amount: Math.min(slot.max, last.worst), reason: 'Last time was very hard. Repeat it until it feels under control.' }
+    return { kind: 'repeat', kg: last.kg, amount: Math.min(cap, last.worst), reason: 'Last time was very hard. Repeat it until it feels under control.' }
   }
 
   const jump = e.timed ? 5 : 1
   if (unloaded) {
-    const cap = e.timed ? MAX_HOLD_SEC : MAX_FREE_REPS
     if (last.worst >= cap) return { kind: 'repeat', kg: 0, amount: cap, reason: 'You have outgrown this one. Add weight, or swap it for a harder exercise.' }
     const amount = Math.min(cap, last.worst + jump * (effort === 'easy' ? 2 : 1))
     return { kind: 'add_reps', kg: 0, amount, reason: `You did ${last.worst} ${unit} in every set. Go for ${amount}.` }

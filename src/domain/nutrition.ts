@@ -46,14 +46,18 @@ export function targets(p: Profile, kg: number, today: Day): Targets {
   const lifting = (LIFTING_KCAL_PER_KG_MIN * kg * p.sessionLength * p.daysPerWeek) / 7
   const maintenance = resting * ACTIVITY[p.activity] + lifting
   const { share, why } = surplus(p, kg, today)
-  const kcal = round(Math.max(maintenance * (1 + share) + p.calorieAdjustment, resting, MIN_KCAL[p.sex]), 10)
+  // Someone who should not be losing weight keeps no reduction from an earlier cut.
+  const adjustment = p.focus === 'fat_loss' && share === 0 ? Math.max(0, p.calorieAdjustment) : p.calorieAdjustment
+  const wanted = maintenance * (1 + share) + adjustment
+  const lowest = Math.max(resting, MIN_KCAL[p.sex])
+  const kcal = round(Math.max(wanted, lowest), 10)
 
   // Protein and fat follow lean size, so very high body weights are capped.
   const reference = Math.min(kg, 27 * (p.heightCm / 100) ** 2)
   const protein = round(PROTEIN_PER_KG[p.focus] * reference, 5)
   const fat = round(FAT_PER_KG * reference, 5)
   const carbs = Math.max(0, round((kcal - protein * 4 - fat * 9) / 4, 5))
-  return { kcal, protein, carbs, fat, maintenance: round(maintenance, 10), why }
+  return { kcal, protein, carbs, fat, maintenance: round(maintenance, 10), why: share < 0 && wanted < lowest ? 'This is the lowest amount GymBro suggests for you. To lose weight faster, move more instead of eating less.' : why }
 }
 
 export function total(items: Nutrients[]): Nutrients {
@@ -101,10 +105,11 @@ export interface CalorieChange {
 
 export function calorieCheck(p: Profile, weighIns: WeighIn[], kg: number, today: Day): CalorieChange | null {
   if (p.calorieAdjustedOn && daysBetween(p.calorieAdjustedOn, today) < ADJUST_EVERY_DAYS) return null
-  const rate = weeklyRate(weighIns, today)
+  const since = p.calorieAdjustedOn
+  const rate = weeklyRate(since ? weighIns.filter((w) => w.day >= since) : weighIns, today)
   if (rate === null) return null
-  const cutting = p.focus === 'fat_loss' && surplus(p, kg, today).share < 0
-  const [low, high] = PACE[p.focus === 'fat_loss' && !cutting ? 'health' : p.focus]
+  const steady = (p.focus === 'fat_loss' || p.focus === 'muscle') && surplus(p, kg, today).share === 0
+  const [low, high] = PACE[steady ? 'health' : p.focus]
   const share = rate / kg
   const delta = share < low ? ADJUST_KCAL : share > high ? -ADJUST_KCAL : 0
   if (delta === 0) return null

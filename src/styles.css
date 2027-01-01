@@ -222,6 +222,9 @@ th:last-child, td:last-child { text-align: right; }
 .tick { min-height: 52px; padding: 0; color: var(--muted); }
 .tick[aria-pressed='true'] { background: var(--good); border-color: var(--good); color: light-dark(#fff, #16181a); }
 .timer { position: fixed; z-index: 3; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); translate: -50% 0; width: min(528px, calc(100% - 32px)); display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 16px; border-radius: 14px; overflow: hidden; background: var(--ink); color: var(--bg); }
+body:has(.tabs) .timer { bottom: calc(var(--nav) + 12px); }
+body:has(.tabs):has(.timer) main { padding-bottom: calc(var(--nav) + 104px); }
+body:has(.timer) .toaster { bottom: calc(var(--nav) + 90px); }
 .timer i { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--accent); transition: width 0.25s linear; }
 .timer b { flex: 1; font-size: 1.6rem; font-weight: 800; }
 .timer button { background: none; border-color: currentColor; }

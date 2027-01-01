@@ -24,6 +24,7 @@ export interface Profile {
   protect: Joint[]
   /** Kcal added to the formula after the coach compares it with real weigh-ins. */
   calorieAdjustment: number
+  /** Last change to the target. Older weigh-ins say nothing about it. */
   calorieAdjustedOn: Day | null
 }
 

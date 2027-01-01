@@ -119,6 +119,32 @@ describe('progression', () => {
     expect(next([session(3, 20, [8, 7, 6]), session(6, 20, [8, 7, 7])])).toMatchObject({ kind: 'deload', kg: 18 })
   })
 
+  it('keeps progressing when an exercise only comes round once a month', () => {
+    const other: Slot = { exerciseId: 'cable-row', sets: 3, min: 8, max: 12, restSec: 120 }
+    const history = [session(28, 20, [12, 12, 12]), session(7, 25, [10, 10, 10], null, other)]
+    expect(next(history)).toMatchObject({ kind: 'add_weight', kg: 22 })
+    expect(next([session(90, 20, [12, 12, 12]), history[1]!])).toMatchObject({ kind: 'welcome_back', kg: 18 })
+  })
+
+  it('follows a weight that was lowered during the exercise', () => {
+    const w = session(3, 20, [8, 10, 10])
+    w.entries[0]!.sets[1]!.kg = w.entries[0]!.sets[2]!.kg = 16
+    expect(next([w])).toMatchObject({ kind: 'add_reps', kg: 16, amount: 11 })
+  })
+
+  it('resets the weight, not the blame, when the rep range changes', () => {
+    const heavy: Slot = { exerciseId: 'back-squat', sets: 3, min: 6, max: 8, restSec: 150 }
+    const advice = next([session(3, 50, [7, 7, 7], null, heavy), session(6, 50, [6, 6, 6], null, heavy)], { ...heavy, min: 8, max: 12 })
+    expect(advice).toMatchObject({ kg: 45, amount: 8 })
+    expect(advice.reason).toContain('Your plan now uses 8 to 12 reps')
+  })
+
+  it('does not lower unloaded reps after a hard or cut-short session', () => {
+    const pushUp: Slot = { exerciseId: 'push-up', sets: 3, min: 8, max: 20, restSec: 75 }
+    expect(next([session(2, 0, [27, 27, 27], 'brutal', pushUp)], pushUp).amount).toBe(27)
+    expect(next([session(2, 0, [27, 27], null, pushUp)], pushUp).amount).toBe(27)
+  })
+
   it('starts lighter after a break', () => {
     expect(next([session(30, 20, [12, 12, 12])])).toMatchObject({ kind: 'welcome_back', kg: 18, amount: 8 })
     expect(next([session(90, 20, [12, 12, 12])])).toMatchObject({ kind: 'welcome_back', kg: 16 })
@@ -174,6 +200,35 @@ describe('nutrition', () => {
     expect(calorieCheck(p, trend(0), 80, TODAY)?.delta).toBe(-150)
     expect(calorieCheck(p, trend(-1.5), 80, TODAY)?.delta).toBe(150)
     expect(calorieCheck({ ...p, calorieAdjustedOn: shiftDay(TODAY, -5) }, trend(0), 80, TODAY)).toBeNull()
+  })
+})
+
+describe('nutrition corrections', () => {
+  const weighed = (from: number, to: number, perWeek: number, start: number): WeighIn[] => {
+    const out: WeighIn[] = []
+    for (let ago = from; ago >= to; ago -= 2) out.push({ day: shiftDay(TODAY, -ago), kg: start + (perWeek * (from - ago)) / 7 })
+    return out
+  }
+
+  it('does not push food on someone who is meant to hold their weight', () => {
+    expect(calorieCheck(person({ heightCm: 175 }), weighed(26, 0, 0, 110), 110, TODAY)).toBeNull()
+  })
+
+  it('drops an old cut once someone becomes underweight', () => {
+    const t = targets(person({ sex: 'female', heightCm: 165, focus: 'fat_loss', calorieAdjustment: -300 }), 50, TODAY)
+    expect(t.kcal).toBe(t.maintenance)
+  })
+
+  it('says so when the safe minimum replaces the planned cut', () => {
+    const t = targets(person({ sex: 'female', heightCm: 150, birthDate: '1955-01-01', focus: 'fat_loss', daysPerWeek: 2, sessionLength: 30 }), 45, TODAY)
+    expect(t.kcal).toBe(1200)
+    expect(t.why).toContain('lowest amount')
+  })
+
+  it('judges a change only by weigh-ins made after it', () => {
+    const p = person({ focus: 'fat_loss', calorieAdjustedOn: shiftDay(TODAY, -14) })
+    const flatThenLosing = [...weighed(28, 16, 0, 85), ...weighed(14, 0, -0.3, 85)]
+    expect(calorieCheck(p, flatThenLosing, 84.4, TODAY)).toBeNull()
   })
 })
 

@@ -4,6 +4,7 @@ import { AppDataProvider, useLoadAppData, type AppData } from './data/useAppData
 import { Food } from './screens/Food'
 import { Onboarding } from './screens/Onboarding'
 import { Progress } from './screens/Progress'
+import { RestTimer } from './screens/RestTimer'
 import { Today } from './screens/Today'
 import { Train } from './screens/Train'
 import { WorkoutScreen } from './screens/Workout'
@@ -51,12 +52,13 @@ function Shell({ data }: { data: AppData }) {
 
   if (path === 'workout') {
     const workout = data.inProgress?.id === id ? data.inProgress : data.finished.find((w) => w.id === id)
-    if (workout) return <WorkoutScreen key={workout.id} workout={workout} />
+    if (workout) return <><WorkoutScreen key={workout.id} workout={workout} /><RestTimer /></>
   }
   const tab = TABS.find((t) => t.path === path) ?? TABS[0]!
   return (
     <>
       <main><tab.screen /></main>
+      <RestTimer />
       <nav className="tabs" aria-label="Main">
         {TABS.map(({ path: to, label, icon: Icon }) => (
           <a key={to} href={`#/${to}`} aria-current={to === tab.path ? 'page' : undefined}><Icon size={22} />{label}</a>

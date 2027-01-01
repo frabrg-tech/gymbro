@@ -13,7 +13,7 @@ import { clock, kg, longDate, num, plural } from '../ui/format'
 import { go, useNow, useWakeLock } from '../ui/hooks'
 import { NumberField, notify, Sheet } from '../ui/kit'
 import { slotText } from './DayPlan'
-import { prepareSound, RestTimer, startTimer, stopTimer } from './RestTimer'
+import { prepareSound, startTimer, stopTimer } from './RestTimer'
 
 export function WorkoutScreen({ workout }: { workout: Workout }) {
   return workout.finishedAt === null ? <Live workout={workout} /> : <Summary workout={workout} />
@@ -54,7 +54,6 @@ function Live({ workout }: { workout: Workout }) {
         <EntryCard key={`${i}-${entry.slot.exerciseId}`} workout={workout} index={i} entry={entry} open={i === open} onOpen={() => setOpen(i)} onDone={() => setOpen(workout.entries.findIndex((e, j) => j !== i && !isDone(e)))} />
       ))}
       {done === all && <button className="primary" onClick={finish}>Finish workout</button>}
-      <RestTimer />
       {ending && (
         <Sheet title={done ? 'Finish now?' : 'No sets logged yet'} onClose={() => setEnding(false)}>
           <p>{done ? `${plural(all - done, 'set')} not ticked. Only ticked sets are saved.` : 'Tick a set when you complete it. If you are not training today, discard this workout.'}</p>

@@ -33,7 +33,7 @@ export async function saveProfile(next: Profile): Promise<{ rebuilt: boolean }> 
   const rebuilt = PLAN_FIELDS.some((f) => JSON.stringify(profile[f]) !== JSON.stringify(next[f]))
   const focusChanged = profile.focus !== next.focus
   await db.transaction('rw', db.profile, db.program, async () => {
-    await db.profile.put(only(focusChanged ? { ...next, calorieAdjustment: 0, calorieAdjustedOn: null } : next))
+    await db.profile.put(only(focusChanged ? { ...next, calorieAdjustment: 0, calorieAdjustedOn: toDay(Date.now()) } : next))
     if (rebuilt) await db.program.put(only(buildProgram(next, Date.now(), toDay(Date.now()))))
   })
   return { rebuilt }

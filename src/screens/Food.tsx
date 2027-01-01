@@ -16,6 +16,7 @@ import { Meter, NumberField, notify, Sheet } from '../ui/kit'
 export function Food() {
   const { profile, bodyKg } = useApp()
   const today = useToday()
+  /** `null` follows today, so the screen moves on at midnight. */
   const [chosen, setChosen] = useState<Day | null>(null)
   const day = chosen ?? today
   const [adding, setAdding] = useState<MealSlot | null>(null)
@@ -37,7 +38,7 @@ export function Food() {
         <div className="day-nav">
           <button className="icon-button" aria-label="Previous day" onClick={() => setChosen(shiftDay(day, -1))}><ChevronLeft /></button>
           <p>{relativeDay(day, today)}</p>
-          <button className="icon-button" aria-label="Next day" disabled={day >= today} onClick={() => setChosen(shiftDay(day, 1))}><ChevronRight /></button>
+          <button className="icon-button" aria-label="Next day" disabled={day >= today} onClick={() => { const next = shiftDay(day, 1); setChosen(next >= today ? null : next) }}><ChevronRight /></button>
         </div>
         <h1>{left >= 0 ? `${num(left)} kcal left` : `${num(-left)} kcal over`}</h1>
       </header>
