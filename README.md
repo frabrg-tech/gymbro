@@ -40,7 +40,7 @@ About 80 common foods are built in with typical values. **Search brands** sends 
 
 - `src/domain`: training, nutrition and progress rules. Plain functions with no browser code.
 - `src/data`: storage in IndexedDB, backup and restore, and product search.
-- `src/figures`: the moving exercise drawings and the muscle map. Each exercise is a start and an end pose in `poses.ts`, and `rig.ts` works out the joints.
+- `src/figures`: the moving exercise drawings, the muscle map, and the common mistakes in `mistakes.ts`. Each exercise is a start and an end pose in `poses.ts`, and `rig.ts` works out the joints.
 - `src/screens` and `src/ui`: React screens and shared parts.
 
 ## Checks

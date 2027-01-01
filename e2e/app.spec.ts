@@ -237,6 +237,7 @@ test('shows how an exercise moves and what it trains, even before setup ends', a
   await expect(info.getByText('Glutes, Core')).toBeVisible()
   await info.getByRole('button', { name: 'Pause the Goblet squat drawing' }).click()
   await expect(info.getByRole('button', { name: 'Play the Goblet squat drawing' })).toBeVisible()
+  await expect(info.getByRole('region', { name: 'What to avoid' })).toContainText('Rounding your back and dropping your chest.')
   // Closing must not submit the setup form around it.
   await info.getByRole('button', { name: 'Close' }).click()
   await expect(page.getByText('Step 4 of 4')).toBeVisible()

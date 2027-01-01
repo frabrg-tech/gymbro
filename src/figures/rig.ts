@@ -17,7 +17,14 @@ export interface Pose {
   arm?: number
   /** Set to -1 when the elbow points the other way from usual. */
   elbow?: 1 | -1
+  /** Bend of the spine: above 0 is a round back, below 0 is an arched one. */
+  round?: number
+  /** Degrees the head tips forward from the line of the back. */
+  neck?: number
 }
+
+/** The place on the body a mistake drawing points at. */
+export type Spot = 'neck' | 'back' | 'lower_back' | 'hip' | 'knee' | 'foot' | 'elbow' | 'hand'
 
 /** In the front view, `hand` and `foot` are for one side and the other side mirrors them. */
 export type View = 'side' | 'front'
@@ -56,6 +63,8 @@ export interface Joints {
   hip: Point
   shoulder: Point
   head: Point
+  /** Pulls the line of the back into a curve. Halfway between hip and shoulder when straight. */
+  spine: Point
   arms: [near: Limb, far: Limb]
   legs: [near: Limb, far: Limb]
   toes: [near: Point, far: Point]
@@ -77,6 +86,8 @@ export function between(a: Pose, b: Pose, t: number): Pose {
     toe2: mix(a.toe2 ?? a.toe ?? 0, b.toe2 ?? b.toe ?? 0, t),
     arm: mix(a.arm ?? 1, b.arm ?? 1, t),
     elbow: a.elbow ?? 1,
+    round: mix(a.round ?? 0, b.round ?? 0, t),
+    neck: mix(a.neck ?? 0, b.neck ?? 0, t),
   }
 }
 
@@ -99,7 +110,10 @@ export function solve(pose: Pose, view: View): Joints {
   const lean = rad(pose.torso)
   const up: Point = [Math.sin(lean), -Math.cos(lean)]
   const shoulder: Point = [pose.hip[0] + up[0] * SIZE.torso, pose.hip[1] + up[1] * SIZE.torso]
-  const head: Point = [shoulder[0] + up[0] * SIZE.neck, shoulder[1] + up[1] * SIZE.neck]
+  const nod = rad(pose.torso + (pose.neck ?? 0))
+  const head: Point = [shoulder[0] + Math.sin(nod) * SIZE.neck, shoulder[1] - Math.cos(nod) * SIZE.neck]
+  const curve = 2 * (pose.round ?? 0)
+  const spine: Point = [(pose.hip[0] + shoulder[0]) / 2 + up[1] * curve, (pose.hip[1] + shoulder[1]) / 2 - up[0] * curve]
   const scale = pose.arm ?? 1
   const elbow = ((pose.elbow ?? 1) * ELBOW) as 1 | -1
   const arm = (from: Point, to: Point, side: 1 | -1) => bend(from, to, SIZE.upperArm * scale, SIZE.foreArm * scale, side)
@@ -112,12 +126,12 @@ export function solve(pose: Pose, view: View): Joints {
     const legOne = leg([pose.hip[0] + HIP_HALF, pose.hip[1]], pose.foot, KNEE)
     const mirror = (l: Limb): Limb => ({ from: flip(l.from), joint: flip(l.joint), to: flip(l.to) })
     const tip: Point = [legOne.to[0] + 4, legOne.to[1] + 5]
-    return { hip: pose.hip, shoulder, head, arms: [one, mirror(one)], legs: [legOne, mirror(legOne)], toes: [tip, flip(tip)] }
+    return { hip: pose.hip, shoulder, head, spine, arms: [one, mirror(one)], legs: [legOne, mirror(legOne)], toes: [tip, flip(tip)] }
   }
 
   const arms: [Limb, Limb] = [arm(shoulder, pose.hand, elbow), arm(shoulder, pose.hand2 ?? pose.hand, elbow)]
   const legs: [Limb, Limb] = [leg(pose.hip, pose.foot, KNEE), leg(pose.hip, pose.foot2 ?? pose.foot, KNEE)]
-  return { hip: pose.hip, shoulder, head, arms, legs, toes: [toe(legs[0].to, pose.toe ?? 0), toe(legs[1].to, pose.toe2 ?? pose.toe ?? 0)] }
+  return { hip: pose.hip, shoulder, head, spine, arms, legs, toes: [toe(legs[0].to, pose.toe ?? 0), toe(legs[1].to, pose.toe2 ?? pose.toe ?? 0)] }
 }
 
 /** How far a pose asks a hand or foot to go past what the limb can reach. */
@@ -127,3 +141,11 @@ export function overreach(pose: Pose, view: View): number {
   const near = [gap(j.arms[0], pose.hand), gap(j.legs[0], pose.foot)]
   return Math.max(...near, ...(view === 'side' ? [gap(j.arms[1], pose.hand2 ?? pose.hand), gap(j.legs[1], pose.foot2 ?? pose.foot)] : []))
 }
+
+export function spotOn(j: Joints, spot: Spot): Point {
+  const along = (t: number): Point => [0, 1].map((i) => (1 - t) ** 2 * j.hip[i]! + 2 * t * (1 - t) * j.spine[i]! + t ** 2 * j.shoulder[i]!) as unknown as Point
+  const places: Record<Spot, Point> = { neck: mixPoint(j.shoulder, j.head, 0.6), back: along(0.55), lower_back: along(0.3), hip: j.hip, knee: j.legs[0].joint, foot: j.legs[0].to, elbow: j.arms[0].joint, hand: j.arms[0].to }
+  return places[spot]
+}
+
+export const wrongPose = (figure: Figure, { from, pose }: { from: 'start' | 'end'; pose: Partial<Pose> }): Pose => ({ ...figure[from], ...pose })

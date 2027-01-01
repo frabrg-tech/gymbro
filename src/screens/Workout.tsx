@@ -9,12 +9,13 @@ import { warmUp } from '../domain/progression'
 import { recordsIn, volume } from '../domain/stats'
 import type { Effort, Entry, LoggedSet, Workout } from '../domain/types'
 import { FigureThumb } from '../figures/Figure'
+import { MISTAKES } from '../figures/mistakes'
 import { PlateGuide } from '../ui/Bar'
 import { clock, kg, longDate, num, plural } from '../ui/format'
 import { go, useNow, useWakeLock } from '../ui/hooks'
 import { NumberField, notify, Sheet } from '../ui/kit'
 import { slotText } from './DayPlan'
-import { Cues, ExerciseArt } from './ExerciseInfo'
+import { ExerciseArt, HowTo } from './ExerciseInfo'
 import { prepareSound, startTimer, stopTimer } from './RestTimer'
 
 export function WorkoutScreen({ workout }: { workout: Workout }) {
@@ -82,6 +83,7 @@ function EntryCard({ workout, index, entry, open, onOpen, onDone }: { workout: W
   const complete = isDone(entry)
   const current = entry.sets.find((s) => !s.done) ?? entry.sets.at(-1)!
   const warm = warmUp(e, entry.advice.kg)
+  const mistake = MISTAKES[e.id]
 
   const change = (edit: (entry: Entry) => void) => editWorkout(workout.id, (w) => { edit(w.entries[index]!) })
   const editSet = (at: number, next: Partial<LoggedSet>) =>
@@ -119,7 +121,8 @@ function EntryCard({ workout, index, entry, open, onOpen, onDone }: { workout: W
       </div>
       <p className="advice">{entry.advice.reason}</p>
       <ExerciseArt id={e.id} />
-      <details className="cues"><summary>How to do it</summary><Cues id={e.id} /></details>
+      {mistake && <p><b>Avoid:</b> {mistake.avoid[0]!.toLowerCase() + mistake.avoid.slice(1)}</p>}
+      <details className="cues"><summary>How to do it and what to avoid</summary><HowTo id={e.id} /></details>
       {warm.length > 0 && done === 0 && <p className="muted">Warm up first: {warm.map((w) => `${w.reps} reps at ${kg(w.kg)}`).join(', then ')}.</p>}
       {e.load === 'barbell' && <PlateGuide kg={current.kg} />}
 

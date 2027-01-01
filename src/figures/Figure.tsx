@@ -1,9 +1,10 @@
-import { Pause, Play } from 'lucide-react'
+import { Check, Pause, Play, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { exercise } from '../domain/exercises'
 import type { Muscle } from '../domain/types'
+import { MISTAKES } from './mistakes'
 import { FIGURES } from './poses'
-import { between, FLOOR_Y, solve, type Figure, type Joints, type Limb, type Load, type Point } from './rig'
+import { between, FLOOR_Y, solve, spotOn, wrongPose, type Figure, type Joints, type Limb, type Load, type Point, type Pose, type Spot } from './rig'
 
 const CYCLE_MS = 3200
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -41,15 +42,32 @@ export function MovingFigure({ id }: { id: string }) {
   )
 }
 
+/** The common mistake beside the right position. */
+export function MistakePictures({ id }: { id: string }) {
+  const mistake = MISTAKES[id]
+  const figure = FIGURES[id]
+  if (!mistake || !figure) return null
+  return (
+    <div className="wrong-right">
+      <figure className="wrong"><div className="thumb"><Body id={id} figure={figure} pose={wrongPose(figure, mistake)} spot={mistake.spot} /></div><figcaption><X size={16} aria-hidden="true" />Wrong</figcaption></figure>
+      <figure className="right"><div className="thumb"><Body id={id} figure={figure} pose={figure[mistake.from]} /></div><figcaption><Check size={16} aria-hidden="true" />Right</figcaption></figure>
+    </div>
+  )
+}
+
 function Drawing({ id, at }: { id: string; at: number }) {
   const figure = FIGURES[id]
-  if (!figure) return null
+  return figure ? <Body id={id} figure={figure} pose={between(figure.start, figure.end, at)} /> : null
+}
+
+function Body({ id, figure, pose, spot }: { id: string; figure: Figure; pose: Pose; spot?: Spot }) {
   const view = figure.view ?? 'side'
-  const pose = between(figure.start, figure.end, at)
   const j = solve(pose, view)
   const [main, ...helpers] = exercise(id).muscles
-  const tone = (m: Muscle) => (m === main ? 'main' : helpers.includes(m) ? 'helper' : null)
-  const [x, y, w, h] = frameOf(figure)
+  // A mistake drawing marks one place only, so the muscles stay plain.
+  const tone = (m: Muscle) => (spot ? null : m === main ? 'main' : helpers.includes(m) ? 'helper' : null)
+  const [x, y, w, h] = frameOf(id, figure)
+  const mark = spot && spotOn(j, spot)
   return (
     <svg viewBox={`${x} ${y} ${w} ${h}`} aria-hidden="true">
       {!figure.noFloor && <line className="floor" x1={x} x2={x + w} y1={FLOOR_Y + 1} y2={FLOOR_Y + 1} />}
@@ -57,6 +75,7 @@ function Drawing({ id, at }: { id: string; at: number }) {
       {figure.load && <LoadBehind load={figure.load} j={j} />}
       {view === 'side' ? <SideBody j={j} tone={tone} toes={j.toes} /> : <FrontBody j={j} tone={tone} />}
       {figure.load && <LoadInHand load={figure.load} j={j} both={view === 'front'} />}
+      {mark && <circle className="mark" cx={mark[0]} cy={mark[1]} r="15" />}
     </svg>
   )
 }
@@ -99,7 +118,7 @@ function SideBody({ j, tone, toes }: { j: Joints; tone: Tone; toes: [Point, Poin
       {arm(farArm, 'far')}
       {leg(far, toes[1], 'far')}
       <g className="near">
-        {line(j.hip, j.shoulder, 17, 'limb')}
+        <path className="limb spine" d={`M${j.hip} Q${j.spine} ${j.shoulder}`} strokeWidth={17} />
         {line(j.shoulder, j.head, 7, 'limb')}
         <circle cx={j.head[0]} cy={j.head[1]} r="9.5" />
       </g>
@@ -190,15 +209,16 @@ function LoadInHand({ load, j, both }: { load: Load; j: Joints; both: boolean })
   }
 }
 
-const frames = new WeakMap<Figure, [number, number, number, number]>()
+const frames = new Map<string, [number, number, number, number]>()
 const RATIO = 1.2
 const MIN_WIDTH = 150
 
-/** Fits both positions and the equipment, so the drawing does not jump or get cut off. */
-function frameOf(figure: Figure): [number, number, number, number] {
-  const known = frames.get(figure)
+/** Fits both positions, the mistake and the equipment, so the drawing does not jump or get cut off. */
+function frameOf(id: string, figure: Figure): [number, number, number, number] {
+  const known = frames.get(id)
   if (known) return known
-  const poses = [0, 0.5, 1].map((t) => solve(between(figure.start, figure.end, t), figure.view ?? 'side'))
+  const mistake = MISTAKES[id]
+  const poses = [...[0, 0.5, 1].map((t) => between(figure.start, figure.end, t)), ...(mistake ? [wrongPose(figure, mistake)] : [])].map((p) => solve(p, figure.view ?? 'side'))
   const body = poses.flatMap((j) => [...[j.hip, j.shoulder, j.head].map((p) => ({ p, r: 11 })), ...[...j.arms, ...j.legs].flatMap((l) => [{ p: l.joint, r: 7 }, { p: l.to, r: figure.load?.kind === 'plate' ? figure.load.r : 12 }])])
   const all = [...body, ...(figure.scene ?? []).flatMap(([x1, y1, x2, y2, w]) => [{ p: [x1, y1] as Point, r: w / 2 }, { p: [x2, y2] as Point, r: w / 2 }])]
   const left = Math.min(...all.map(({ p, r }) => p[0] - r)) - 2
@@ -207,6 +227,6 @@ function frameOf(figure: Figure): [number, number, number, number] {
   const bottom = figure.noFloor ? Math.max(...all.map(({ p, r }) => p[1] + r)) + 2 : FLOOR_Y + 4
   const width = Math.max(right - left, (bottom - top) * RATIO, MIN_WIDTH)
   const frame: [number, number, number, number] = [(left + right - width) / 2, bottom - width / RATIO, width, width / RATIO]
-  frames.set(figure, frame)
+  frames.set(id, frame)
   return frame
 }
