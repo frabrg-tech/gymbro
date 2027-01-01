@@ -115,7 +115,7 @@ main > .primary, form > .primary, .sheet-body > .primary, .hero > .primary, .day
 .list { display: grid; gap: 8px; }
 .list a, .list button { display: flex; width: 100%; justify-content: space-between; align-items: center; text-align: left; gap: 12px; padding: 11px 14px; border: 0; border-radius: 10px; background: var(--surface); text-decoration: none; font-weight: 400; }
 .sheet .list button { background: var(--raised); }
-.list small, .foods small, .entry small { display: block; color: var(--muted); font-size: 0.875rem; font-weight: 400; }
+.list small, .foods small, .entry small, .exercises small { display: block; color: var(--muted); font-size: 0.875rem; font-weight: 400; }
 
 /* Forms */
 .field { display: grid; gap: 6px; align-content: start; }
@@ -241,6 +241,8 @@ th:last-child, td:last-child { text-align: right; }
 .exercises button > :nth-child(2) { flex: 1; min-width: 0; white-space: normal; }
 .chosen { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .sheet-body > .stay { position: sticky; bottom: calc(14px + env(safe-area-inset-bottom)); }
+.numbers-note { font-size: 0.875rem; }
+.day .numbers-note { margin-top: 10px; }
 .area-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 
 /* Loaded bar */

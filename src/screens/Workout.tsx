@@ -14,7 +14,7 @@ import { PlateGuide } from '../ui/Bar'
 import { clock, kg, longDate, num, plural } from '../ui/format'
 import { go, useNow, useWakeLock } from '../ui/hooks'
 import { NumberField, notify, Sheet } from '../ui/kit'
-import { slotText } from './DayPlan'
+import { slotMeaning, slotText, weightText } from './DayPlan'
 import { ExerciseArt, HowTo } from './ExerciseInfo'
 import { prepareSound, startTimer, stopTimer } from './RestTimer'
 
@@ -107,7 +107,7 @@ function EntryCard({ workout, index, entry, open, onOpen, onDone }: { workout: W
     return (
       <button className={`card entry closed ${complete ? 'complete' : ''}`} onClick={onOpen} aria-expanded="false">
         <FigureThumb id={e.id} />
-        <span><b>{e.name}</b><small className="tnum">{slotText(entry.slot)}{done > 0 && `, ${done} done`}</small></span>
+        <span><b>{e.name}</b><small className="tnum">{[slotText(entry.slot), weightText(entry.slot, entry.advice.kg)].filter(Boolean).join(', ')}{done > 0 && `, ${done} done`}</small></span>
         {complete && <Check aria-label="Complete" />}
       </button>
     )
@@ -126,6 +126,7 @@ function EntryCard({ workout, index, entry, open, onOpen, onDone }: { workout: W
       {warm.length > 0 && done === 0 && <p className="muted">Warm up first: {warm.map((w) => `${w.reps} reps at ${kg(w.kg)}`).join(', then ')}.</p>}
       {e.load === 'barbell' && <PlateGuide kg={current.kg} />}
 
+      <p className="muted numbers-note">{slotMeaning(entry.slot)}</p>
       <div className="sets" role="group" aria-label="Sets">
         <div className="set head" aria-hidden="true"><span>Set</span><span>{loadLabel(e.load)}</span><span>{e.timed ? 'seconds' : 'reps'}</span><span>Done</span></div>
         {entry.sets.map((s, i) => (

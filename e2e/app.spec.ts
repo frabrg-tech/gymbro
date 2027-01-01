@@ -283,6 +283,7 @@ test('builds the whole plan around chosen body parts', async ({ page }) => {
   await expect(page.getByText('Legs, three times a week')).toBeVisible()
   await page.goto('/#/')
   await expect(page.getByRole('heading', { name: 'Legs A' })).toBeVisible()
+  await expect(page.getByText('3 × 8–12 means 3 sets of 8 to 12 reps.')).toBeVisible()
   // Long exercise names wrap instead of pushing the sets out of the card, also on a small phone.
   await page.setViewportSize({ width: 360, height: 740 })
   const spills = await page.locator('.exercises li').evaluateAll((rows) => rows.filter((r) => r.lastElementChild!.lastElementChild!.getBoundingClientRect().right > r.getBoundingClientRect().right + 1).length)
@@ -324,4 +325,18 @@ test('keeps everything saved by the first version', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Full body A' })).toBeVisible()
   await page.goto('/#/you')
   await expect(page.getByRole('checkbox', { name: 'Full body' })).toBeChecked()
+})
+
+test('shows the kilos to use before the workout, and the same ones in it', async ({ page }) => {
+  await setUp(page)
+  const listed = async () => (await page.getByRole('button', { name: /^Goblet squat/ }).innerText()).match(/([\d.]+) kg dumbbell/)![1]!
+  const first = await listed()
+  await page.getByRole('button', { name: 'Start workout' }).click()
+  await expect(page.getByLabel('Set 1 weight in kg')).toHaveValue(first)
+  await completeWorkout(page, '30', 'About right')
+  await page.getByRole('link', { name: 'Done' }).click()
+  await page.goto('/#/train')
+  await page.locator('summary', { hasText: 'Full body A' }).click()
+  // Every set was past the top of the range, so the plan now lists a heavier weight.
+  await expect.poll(async () => Number(await listed())).toBeGreaterThan(Number(first))
 })

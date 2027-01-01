@@ -36,6 +36,9 @@ export function useLoadAppData(): AppData | null | undefined {
 const Context = createContext<AppData | null>(null)
 export const AppDataProvider = Context.Provider
 
+/** `null` during setup, when there is no saved data yet. */
+export const useAppIfReady = (): AppData | null => useContext(Context)
+
 export function useApp(): AppData {
   const data = useContext(Context)
   if (!data) throw new Error('useApp needs AppDataProvider')
