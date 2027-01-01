@@ -2,7 +2,8 @@ import { toDay } from '../domain/dates'
 import { exercise } from '../domain/exercises'
 import { buildProgram, prescribe } from '../domain/program'
 import { advise, freshSets } from '../domain/progression'
-import type { Day, Entry, Food, FoodEntry, Goal, Profile, ProgramDay, Slot, Workout } from '../domain/types'
+import { scale } from '../domain/nutrition'
+import type { Day, Entry, Food, FoodEntry, Goal, MealSlot, Nutrients, Profile, ProgramDay, Slot, Workout } from '../domain/types'
 import { db, newId, only, ONLY_KEY } from './db'
 
 const finishedWorkouts = async () => (await db.workouts.orderBy('startedAt').toArray()).filter((w) => w.finishedAt !== null)
@@ -96,12 +97,23 @@ export async function finishWorkout(id: string): Promise<void> {
 
 export const deleteWorkout = (id: string) => db.workouts.delete(id)
 
-export const logFood = (entry: Omit<FoodEntry, 'id' | 'addedAt'>) => db.foodLog.add({ ...entry, id: newId(), addedAt: Date.now() })
+const entry = (e: Omit<FoodEntry, 'id' | 'addedAt'>): FoodEntry => ({ ...e, id: newId(), addedAt: Date.now() })
+
+export async function logFood(food: Food, grams: number, day: Day, meal: MealSlot): Promise<void> {
+  await db.transaction('rw', db.foodLog, db.foods, async () => {
+    await db.foodLog.add(entry({ day, meal, name: food.name, grams, ...scale(food.per100, grams) }))
+    await db.foods.put({ id: food.id, name: food.name, per100: food.per100, portion: food.portion, usedAt: Date.now(), lastGrams: grams })
+  })
+}
+
+export const logCalories = (name: string, nutrients: Nutrients, day: Day, meal: MealSlot) => db.foodLog.add(entry({ day, meal, name, grams: null, ...nutrients }))
+
+export const copyMeal = (items: FoodEntry[], day: Day) => db.foodLog.bulkAdd(items.map((i) => entry({ ...i, day })))
+
 export const removeFood = (id: string) => db.foodLog.delete(id)
-export const restoreFood = (entry: FoodEntry) => db.foodLog.put(entry)
-export const rememberFood = (food: Food) => db.foods.put(food)
+export const restoreFood = (item: FoodEntry) => db.foodLog.put(item)
 
 /** `Omit` on a union would merge its members, so this spreads it over each one. */
-type NewGoal = Goal extends infer G ? (G extends Goal ? Omit<G, 'id' | 'createdAt'> : never) : never
+export type NewGoal = Goal extends infer G ? (G extends Goal ? Omit<G, 'id' | 'createdAt'> : never) : never
 export const addGoal = (goal: NewGoal) => db.goals.add({ ...goal, id: newId(), createdAt: Date.now() } as Goal)
 export const removeGoal = (id: string) => db.goals.delete(id)

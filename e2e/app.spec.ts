@@ -1,0 +1,196 @@
+import { readFile } from 'node:fs/promises'
+import { expect, test, type Page } from '@playwright/test'
+
+const DAY1 = new Date('2027-01-04T18:00:00')
+const later = (days: number) => new Date(DAY1.getTime() + days * 86_400_000)
+
+test.beforeEach(async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  // Chrome also logs failed requests as errors, and one test makes a request fail on purpose.
+  page.on('console', (m) => m.type() === 'error' && !m.text().startsWith('Failed to load resource') && errors.push(m.text()))
+  page.on('close', () => expect(errors).toEqual([]))
+  await page.clock.install({ time: DAY1 })
+})
+
+async function setUp(page: Page) {
+  await page.goto('/')
+  await page.getByLabel('First name').fill('Sam')
+  await page.getByLabel('Date of birth').fill('1995-06-15')
+  await page.getByLabel('Height').fill('178')
+  await page.getByLabel('Weight').fill('75,5')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('button', { name: 'See my plan' }).click()
+  await expect(page.getByText('Full body, three times a week')).toBeVisible()
+  await page.getByRole('button', { name: 'Start with this plan' }).click()
+  await expect(page.getByRole('heading', { name: 'Hi, Sam' })).toBeVisible()
+}
+
+/** Ticks every set of the open workout with the given amount. */
+async function completeWorkout(page: Page, amount: string, effort: string) {
+  for (;;) {
+    const open = page.getByRole('region').filter({ has: page.getByRole('group', { name: 'Sets' }) })
+    if (!(await open.count())) break
+    const name = await open.getAttribute('aria-label')
+    const ticks = open.getByRole('button', { name: /^Set \d done$/ })
+    for (let i = 0; i < (await ticks.count()); i++) {
+      await open.getByLabel(new RegExp(`^Set ${i + 1} (reps|seconds)$`)).fill(amount)
+      await ticks.nth(i).click()
+      await expect(ticks.nth(i)).toHaveAttribute('aria-pressed', 'true')
+    }
+    await open.getByRole('radio', { name: effort }).click()
+    await expect(page.getByRole('region', { name: name!, exact: true })).toHaveCount(0)
+  }
+  await page.getByRole('button', { name: 'Finish workout' }).click()
+}
+
+test('explains what is missing before it builds a plan', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('Date of birth').fill('2020-01-01')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByText('GymBro is for people aged 14 and over.')).toBeVisible()
+  await expect(page.getByText('Enter a height from 120 to 230 cm.')).toBeVisible()
+  await expect(page.getByText('Enter a weight from 30 to 300 kg.')).toBeVisible()
+})
+
+test('trains, survives a reload, and adds weight next time', async ({ page }) => {
+  await setUp(page)
+  await page.getByRole('button', { name: 'Start workout' }).click()
+  const squat = page.getByRole('region', { name: 'Goblet squat' })
+  await expect(squat.getByLabel('Set 1 weight in kg')).toHaveValue('12')
+  await squat.getByLabel('Set 1 reps').fill('12')
+  await squat.getByRole('button', { name: 'Set 1 done' }).click()
+  await expect(page.getByRole('timer')).toBeVisible()
+
+  await page.reload()
+  await expect(page.getByRole('region', { name: 'Goblet squat' }).getByRole('button', { name: 'Set 1 done' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('timer')).toBeVisible()
+  // Unticking and ticking again must not lose the set.
+  await page.getByRole('button', { name: 'Set 1 done' }).click()
+  await completeWorkout(page, '12', 'About right')
+  await page.getByRole('link', { name: 'Done' }).click()
+  await expect(page.getByRole('heading', { name: 'Rest and eat well' })).toBeVisible()
+  await expect(page.getByRole('img', { name: '1 of 3 workouts done this week' })).toBeVisible()
+
+  await page.clock.setSystemTime(later(2))
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Full body B' })).toBeVisible()
+  await page.goto('/#/train')
+  await page.getByText('Full body A', { exact: true }).first().click()
+  await page.getByRole('button', { name: 'Start Full body A' }).click()
+  await expect(page.getByRole('region', { name: 'Goblet squat' }).getByText('Time for more weight')).toBeVisible()
+  await expect(page.getByLabel('Set 1 weight in kg')).toHaveValue('14')
+  await completeWorkout(page, '8', 'About right')
+  await expect(page.getByText(/new records?/)).toBeVisible()
+})
+
+test('swaps an exercise and remembers it in the plan', async ({ page }) => {
+  await setUp(page)
+  await page.getByRole('button', { name: 'Start workout' }).click()
+  await page.getByRole('button', { name: 'Swap Goblet squat' }).click()
+  await page.getByRole('button', { name: /Leg press/ }).click()
+  await expect(page.getByRole('region', { name: 'Leg press' })).toBeVisible()
+  await page.getByRole('button', { name: 'Finish', exact: true }).click()
+  await page.getByRole('button', { name: 'Discard workout' }).click()
+  await expect(page.getByText('Leg press')).toBeVisible()
+  await expect(page.getByText('Goblet squat')).toHaveCount(0)
+})
+
+test('logs food, undoes a removal and repeats a meal', async ({ page }) => {
+  await setUp(page)
+  await page.goto('/#/food')
+  await page.getByRole('button', { name: 'Add food to lunch' }).click()
+  await page.getByLabel('Food name or barcode number').fill('chicken bre')
+  await page.getByRole('button', { name: /Chicken breast/ }).click()
+  await page.getByLabel('Amount').fill('200')
+  await page.getByRole('button', { name: 'Add food', exact: true }).click()
+  const lunch = page.getByRole('region', { name: 'Lunch' })
+  await expect(lunch.getByText('200 g, 330 kcal, 62 g protein')).toBeVisible()
+
+  await lunch.getByRole('button', { name: /Remove/ }).click()
+  await expect(lunch.getByText('330 kcal')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(lunch.getByText('200 g, 330 kcal')).toBeVisible()
+
+  await page.clock.setSystemTime(later(1))
+  await page.reload()
+  await page.getByRole('button', { name: 'Same as the day before' }).click()
+  await expect(lunch.getByText('200 g, 330 kcal')).toBeVisible()
+})
+
+test('searches brands online and copes when the search is down', async ({ page }) => {
+  await page.route('https://search.openfoodfacts.org/**', (r) =>
+    r.fulfill({ json: { hits: [{ code: '123', product_name: 'Nutella', brands: ['xx:ferrero'], nutriments: { 'energy-kcal_100g': 539, proteins_100g: 6.3, carbohydrates_100g: 57.5, fat_100g: 30.9 }, serving_quantity: 15 }, { code: '124', product_name: 'No calories listed', nutriments: {} }] } }),
+  )
+  await setUp(page)
+  await page.goto('/#/food')
+  await page.getByRole('button', { name: 'Add food to breakfast' }).click()
+  await page.getByLabel('Food name or barcode number').fill('nutella')
+  await page.getByRole('button', { name: 'Search brands' }).click()
+  await expect(page.getByText('No calories listed')).toHaveCount(0)
+  await page.getByRole('button', { name: /Nutella \(ferrero\)/ }).click()
+  await expect(page.getByLabel('Amount')).toHaveValue('15')
+  await page.getByRole('button', { name: 'Add food', exact: true }).click()
+  await expect(page.getByText('15 g, 81 kcal')).toBeVisible()
+
+  await page.route('https://world.openfoodfacts.org/**', (r) => r.fulfill({ status: 404, json: {} }))
+  await page.getByRole('button', { name: 'Add food to breakfast' }).click()
+  await page.getByLabel('Food name or barcode number').fill('12345678')
+  await page.getByRole('button', { name: 'Search brands' }).click()
+  await expect(page.getByText('No branded products found.')).toBeVisible()
+})
+
+test('corrects calories from weigh-ins, and tracks a goal', async ({ page }) => {
+  await setUp(page)
+  await page.goto('/#/progress')
+  await page.getByRole('button', { name: 'Add goal' }).click()
+  await page.getByRole('radio', { name: 'Body weight' }).click()
+  await page.getByLabel('Target').fill('80')
+  await page.getByRole('button', { name: 'Add goal' }).last().click()
+  await expect(page.getByRole('heading', { name: 'Reach 80 kg' })).toBeVisible()
+
+  for (const day of [5, 10, 15]) {
+    await page.clock.setSystemTime(later(day))
+    await page.reload()
+    await page.getByRole('button', { name: 'Log weight' }).click()
+    await page.getByLabel('Weight', { exact: true }).fill('75.5')
+    await page.getByRole('button', { name: 'Save weight' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
+  await page.goto('/#/')
+  await page.getByRole('button', { name: 'Add 150 kcal' }).click()
+  await expect(page.getByRole('heading', { name: 'Time to change your calories' })).toHaveCount(0)
+  await page.goto('/#/you')
+  await expect(page.getByText('Corrected by +150 kcal')).toBeVisible()
+})
+
+test('backs up, erases and restores everything', async ({ page }) => {
+  await setUp(page)
+  await page.goto('/#/you')
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save a backup' }).click()])
+  const backup = await readFile(await download.path())
+
+  await page.getByLabel('Restore a backup').setInputFiles({ name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"hello":1}') })
+  await page.getByRole('button', { name: 'Restore backup' }).click()
+  await expect(page.getByText('This file is not a GymBro backup.')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Erase everything' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Erase everything' }).click()
+  await setUp(page)
+  await page.goto('/#/you')
+  await page.getByLabel('First name').fill('Someone else')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await page.getByLabel('Restore a backup').setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: backup })
+  await page.getByRole('button', { name: 'Restore backup' }).click()
+  await expect(page.getByRole('heading', { name: 'Hi, Sam' })).toBeVisible()
+})
+
+test('works offline after the first visit', async ({ page, context }) => {
+  await setUp(page)
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  await page.reload()
+  await context.setOffline(true)
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Hi, Sam' })).toBeVisible()
+})

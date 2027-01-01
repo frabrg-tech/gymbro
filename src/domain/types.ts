@@ -130,6 +130,12 @@ export interface Food {
   portion: { grams: number; label: string }
 }
 
+/** A food the user has logged, kept for quick reuse. */
+export interface UsedFood extends Food {
+  usedAt: number
+  lastGrams: number
+}
+
 export type Goal = { id: string; createdAt: number; by: Day | null } & (
   | { kind: 'body_weight'; startKg: number; targetKg: number }
   | { kind: 'lift'; exerciseId: string; startKg: number; targetKg: number }

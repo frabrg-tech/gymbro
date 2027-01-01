@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie'
-import type { Food, FoodEntry, Goal, Profile, Program, WeighIn, Workout } from '../domain/types'
+import type { FoodEntry, Goal, Profile, Program, UsedFood, WeighIn, Workout } from '../domain/types'
 
 /** One-row tables hold their single record under this key. */
 const ONLY = 1
@@ -11,7 +11,7 @@ class GymDb extends Dexie {
   workouts!: Table<Workout, string>
   weighIns!: Table<WeighIn, string>
   foodLog!: Table<FoodEntry, string>
-  foods!: Table<Food, string>
+  foods!: Table<UsedFood, string>
   goals!: Table<Goal, string>
 
   constructor() {
@@ -22,7 +22,7 @@ class GymDb extends Dexie {
       workouts: 'id, startedAt',
       weighIns: 'day',
       foodLog: 'id, day',
-      foods: 'id',
+      foods: 'id, usedAt',
       goals: 'id',
     })
   }
