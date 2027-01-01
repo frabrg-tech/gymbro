@@ -11,7 +11,7 @@ const H = 170
 const PAD = { left: 38, right: 14, top: 14, bottom: 24 }
 
 function ticks(min: number, max: number): number[] {
-  const raw = (max - min) / 3
+  const raw = (max - min) / 4
   const size = 10 ** Math.floor(Math.log10(raw))
   const step = [1, 2, 2.5, 5, 10].map((m) => m * size).find((s) => s >= raw) ?? raw
   const out: number[] = []

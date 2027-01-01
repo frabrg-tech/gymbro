@@ -1,4 +1,5 @@
 import { Check, X } from 'lucide-react'
+import { num } from './format'
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 
 export function NumberField({ label, value, onChange, suffix, hideLabel = false, autoFocus = false, error, max = Infinity }: {
@@ -126,7 +127,7 @@ export function Meter({ label, value, target, unit }: { label: string; value: nu
     <div className="meter">
       <div>
         <span>{label}</span>
-        <span className="tnum"><b>{Math.round(value)}</b> / {Math.round(target)} {unit}</span>
+        <span className="tnum"><b>{num(Math.round(value))}</b> / {num(Math.round(target))} {unit}</span>
       </div>
       <div className="track" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={Math.round(target)} aria-valuenow={Math.round(Math.min(value, target))} aria-valuetext={`${Math.round(value)} of ${Math.round(target)} ${unit}`}>
         <i style={{ width: `${target > 0 ? Math.min(100, (value / target) * 100) : 0}%` }} />

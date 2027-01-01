@@ -52,13 +52,16 @@ function candidates(pattern: Pattern, p: Profile): Exercise[] {
   return p.level === 'beginner' ? fit : fit.sort((a, b) => Number(a.beginnerFriendly) - Number(b.beginnerFriendly))
 }
 
+/** Unloaded versions of big lifts are for people without equipment or with a joint to protect. */
+const isStopgap = (e: Exercise, p: Profile) => p.setup !== 'bodyweight' && e.load === 'bodyweight' && e.beginnerFriendly && COMPOUND.has(e.pattern)
+
 /** Prefers exercises used least this week, so repeated patterns bring variety. */
 function pick(pattern: Pattern, p: Profile, today: Set<string>, week: Map<string, number>): Exercise | null {
   const seen = new Set<Pattern>()
   for (let at: Pattern | undefined = pattern; at && !seen.has(at); at = FALLBACK[at]) {
     seen.add(at)
     const free = candidates(at, p).filter((e) => !today.has(e.id))
-    const best = free.sort((a, b) => (week.get(a.id) ?? 0) - (week.get(b.id) ?? 0))[0]
+    const best = free.sort((a, b) => Number(isStopgap(a, p)) - Number(isStopgap(b, p)) || (week.get(a.id) ?? 0) - (week.get(b.id) ?? 0))[0]
     if (best) return best
   }
   return null

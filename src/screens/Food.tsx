@@ -146,7 +146,7 @@ function Portion({ food, start, onBack, onSave }: { food: FoodItem; start: numbe
     <form onSubmit={(e) => { e.preventDefault(); if (valid) onSave(grams) }}>
       <NumberField label="Amount" suffix="g" value={grams} max={5000} onChange={setGrams} autoFocus />
       <div className="chips">
-        {[0.5, 1, 2].map((m) => <button type="button" key={m} onClick={() => setGrams(portion.grams * m)}>{m === 1 ? '' : `${m === 0.5 ? '½' : m} × `}{portion.label} ({num(portion.grams * m)} g)</button>)}
+        {[0.5, 1, 2].map((m) => <button type="button" key={m} onClick={() => setGrams(portion.grams * m)}>{num(portion.grams * m)} g{m === 1 && portion.label !== `${portion.grams} g` && ` (${portion.label})`}</button>)}
       </div>
       <dl className="stats">
         <div><dt>Calories</dt><dd>{num(n.kcal)}</dd></div>

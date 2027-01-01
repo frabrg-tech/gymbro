@@ -58,7 +58,7 @@ function GoalCard({ goal, today }: { goal: Goal; today: Day }) {
     <section className={`card ${p.reached ? 'note' : ''}`}>
       <div className="split"><h3>{goalTitle(goal)}</h3><button className="icon-button" aria-label={`Remove goal: ${goalTitle(goal)}`} onClick={() => setRemoving(true)}><Trash2 size={18} /></button></div>
       <div className="track" role="meter" aria-label={goalTitle(goal)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p.ratio * 100)}><i style={{ width: `${p.ratio * 100}%` }} /></div>
-      <p className="muted tnum">{p.reached ? 'Goal reached. Well done.' : [now, left !== null && (left >= 0 ? `${plural(left, 'day')} left` : `was due ${shortDate(fromDay(goal.by!))}`), p.forecast].filter(Boolean).join('. ')}</p>
+      <p className="muted tnum">{p.reached ? 'Goal reached. Well done.' : [`${now}.`, left !== null && (left >= 0 ? `${plural(left, 'day')} left.` : `Was due ${shortDate(fromDay(goal.by!))}.`), p.forecast].filter(Boolean).join(' ')}</p>
       {removing && (
         <Sheet title="Remove this goal?" onClose={() => setRemoving(false)}>
           <p>{goalTitle(goal)}. Your workouts and weigh-ins stay.</p>

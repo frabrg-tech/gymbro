@@ -69,6 +69,13 @@ describe('program', () => {
     expect(nextDay(program, 'a-day-that-no-longer-exists').id).toBe('full-a')
   })
 
+  it('uses the equipment people have instead of unloaded stand-ins', () => {
+    const ids = (p: Profile) => buildProgram(p, NOW, TODAY).days.flatMap((d) => d.slots.map((s) => s.exerciseId))
+    expect(ids(person())).not.toContain('step-up')
+    expect(ids(person())).not.toContain('glute-bridge')
+    expect(ids(person({ protect: ['knee'] }))).toContain('step-up')
+  })
+
   it('offers swaps that respect protected joints', () => {
     const swaps = alternatives('goblet-squat', person({ protect: ['knee'] }), [])
     expect(swaps.map((e) => e.id)).toContain('leg-press')

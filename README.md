@@ -1,0 +1,52 @@
+# GymBro
+
+GymBro is a personal trainer that runs in your phone's browser. It builds a training plan from your age, weight, level, goal, schedule and equipment. Then it tells you what to lift each session and tracks your food, weight and goals.
+
+Everything is stored on your device. There is no account and no server.
+
+## Run it
+
+You need Node.js 22 or newer.
+
+```sh
+npm install
+npm run dev
+```
+
+Open <http://localhost:5173>. To try it on a phone on the same Wi-Fi, run `npm run dev -- --host` and open the network address it prints.
+
+Installing the app to a home screen and using it offline both need HTTPS, so they work only once the app is hosted. `npm run build` creates a static site in `dist/` that any static host can serve.
+
+## How the coach decides
+
+| Decision | Rule | Code |
+| --- | --- | --- |
+| Which plan | Two or three days are full body, four are upper/lower, and six are push/pull/legs. Beginners get at most four lifting days. | `src/domain/program.ts` |
+| Which exercises | They match your equipment and level, and leave out joints you want to protect. Short sessions keep the most important lifts. | `src/domain/exercises.ts` |
+| First weight | A cautious share of body weight, adjusted for sex, level and age. | `src/domain/progression.ts` |
+| Next weight | Fill the rep range first, then add weight. Two failed sessions, or three weeks away, lower it by 10%. | `src/domain/progression.ts` |
+| Calories | Mifflin-St Jeor resting calories, plus daily activity and training. It then adjusts by 150 kcal when your weigh-ins disagree. | `src/domain/nutrition.ts` |
+
+People under 18 and people who are underweight never get a calorie cut.
+
+The numbers are general guidance, not medical advice.
+
+## Food data
+
+About 80 common foods are built in with typical values. **Search brands** sends the text you typed to [Open Food Facts](https://world.openfoodfacts.org), a free public database. Nothing else leaves your device.
+
+## Code layout
+
+- `src/domain`: training, nutrition and progress rules. Plain functions with no browser code.
+- `src/data`: storage in IndexedDB, backup and restore, and product search.
+- `src/screens` and `src/ui`: React screens and shared parts.
+
+## Checks
+
+```sh
+npm run typecheck
+npm test
+npm run build && npm run test:e2e
+```
+
+The end-to-end tests use your installed Chrome.

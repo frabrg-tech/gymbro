@@ -121,7 +121,7 @@ export function goalProgress(goal: Goal, finished: Workout[], weighIns: WeighIn[
       const reached = span < 0 ? left >= 0 : left <= 0
       const rate = weeklyRate(weighIns, today)
       const weeks = rate ? left / rate : null
-      const forecast = reached || weeks === null ? null : weeks > 0 && weeks < 104 ? `About ${Math.max(1, Math.round(weeks))} weeks at your current pace` : 'Your weight is not moving towards this goal right now'
+      const forecast = reached || weeks === null ? null : weeks > 0 && weeks < 104 ? `About ${Math.max(1, Math.round(weeks))} weeks at your current pace.` : 'Your weight is not moving towards this goal right now.'
       return { current, ratio: span === 0 ? 1 : clamp((current - goal.startKg) / span), reached, forecast }
     }
   }
