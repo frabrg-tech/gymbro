@@ -4,6 +4,12 @@ GymBro is a personal trainer that runs in your phone's browser. It builds a trai
 
 Everything is stored on your device. There is no account and no server.
 
+## Use it on your phone
+
+Open <https://frabrg-tech.github.io/gymbro/> in Safari on iPhone or Chrome on Android, then add it to your home screen. Open it from the new icon before you fill in your details. Each phone keeps its own data.
+
+Every push to `main` that passes the tests is published there.
+
 ## Run it
 
 You need Node.js 22 or newer.
@@ -15,7 +21,7 @@ npm run dev
 
 Open <http://localhost:5173>. To try it on a phone on the same Wi-Fi, run `npm run dev -- --host` and open the network address it prints.
 
-Installing the app to a home screen and using it offline both need HTTPS, so they work only once the app is hosted. `npm run build` creates a static site in `dist/` that any static host can serve.
+Installing the app to a home screen and using it offline both need HTTPS, so use the published address for those. `npm run build` creates a static site in `dist/` that any static host can serve.
 
 ## How the coach decides
 
