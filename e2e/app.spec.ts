@@ -272,3 +272,56 @@ test('trains only the chosen body parts, then the plan carries on', async ({ pag
   await page.getByRole('checkbox', { name: 'Chest' }).click()
   await expect(page.getByText('You trained chest yesterday.')).toBeVisible()
 })
+
+test('builds the whole plan around chosen body parts', async ({ page }) => {
+  await setUp(page)
+  await page.goto('/#/you')
+  await page.getByRole('checkbox', { name: 'Legs' }).click()
+  await expect(page.getByRole('checkbox', { name: 'Full body' })).not.toBeChecked()
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await page.goto('/#/train')
+  await expect(page.getByText('Legs, three times a week')).toBeVisible()
+  await page.goto('/#/')
+  await expect(page.getByRole('heading', { name: 'Legs A' })).toBeVisible()
+  // Long exercise names wrap instead of pushing the sets out of the card, also on a small phone.
+  await page.setViewportSize({ width: 360, height: 740 })
+  const spills = await page.locator('.exercises li').evaluateAll((rows) => rows.filter((r) => r.lastElementChild!.lastElementChild!.getBoundingClientRect().right > r.getBoundingClientRect().right + 1).length)
+  expect(spills).toBe(0)
+  await page.getByRole('button', { name: 'Start workout' }).click()
+  await completeWorkout(page, '10', 'About right')
+  await page.getByRole('link', { name: 'Done' }).click()
+  await expect(page.getByText('Next up is Legs B.')).toBeVisible()
+})
+
+test('keeps everything saved by the first version', async ({ page }) => {
+  await setUp(page)
+  await page.goto('/icon.svg')
+  // Rewrites the database as the first version left it: older number, no body parts in the profile.
+  await page.evaluate(async () => {
+    const done = <T>(r: IDBRequest<T>) => new Promise<T>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
+    const now = await done(indexedDB.open('gymbro'))
+    const tables = await Promise.all([...now.objectStoreNames].map(async (name) => {
+      const store = now.transaction(name).objectStore(name)
+      return { name, keyPath: store.keyPath, indexes: [...store.indexNames], rows: await done(store.getAll()) }
+    }))
+    now.close()
+    await done(indexedDB.deleteDatabase('gymbro'))
+    const open = indexedDB.open('gymbro', 10)
+    open.onupgradeneeded = () => {
+      for (const t of tables) {
+        const store = open.result.createObjectStore(t.name, { keyPath: t.keyPath })
+        for (const i of t.indexes) store.createIndex(i, i)
+        for (const row of t.rows) {
+          if (t.name === 'profile') delete row.areas
+          store.add(row)
+        }
+      }
+    }
+    ;(await done(open)).close()
+  })
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Hi, Sam' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Full body A' })).toBeVisible()
+  await page.goto('/#/you')
+  await expect(page.getByRole('checkbox', { name: 'Full body' })).toBeChecked()
+})

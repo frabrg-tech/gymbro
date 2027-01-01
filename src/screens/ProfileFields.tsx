@@ -2,6 +2,7 @@ import { ageOn } from '../domain/dates'
 import type { DailyActivity, Day, DaysPerWeek, Focus, Joint, Level, Profile, SessionLength, Setup, Sex } from '../domain/types'
 import { FOCUS_LABEL, JOINT_LABEL, LEVEL_LABEL } from '../ui/format'
 import { Choice, MultiChoice, NumberField, type Option } from '../ui/kit'
+import { AreaPicker } from './AreaPicker'
 
 export type Draft = Omit<Profile, 'heightCm'> & { heightCm: number | null }
 export type Problems = Partial<Record<'birthDate' | 'heightCm' | 'kg', string>>
@@ -58,6 +59,7 @@ export function AimFields({ draft, set }: Props) {
   return (
     <>
       <Choice<Level> label="Training experience" layout="stack" options={options(LEVEL_LABEL, LEVEL_HINT)} value={draft.level} onChange={(level) => set({ level })} />
+      <AreaPicker label="What should your plan train?" hint="Full body is the best start for most people. Choose parts to build the whole week around them." value={draft.areas} onChange={(areas) => set({ areas })} />
       <Choice<Focus> label="Main goal" layout="stack" options={options(FOCUS_LABEL, FOCUS_HINT)} value={draft.focus} onChange={(focus) => set({ focus })} />
     </>
   )

@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { ageOn, shiftDay, weekStart } from './dates'
 import { exercise } from './exercises'
 import { calorieCheck, restingKcal, targets, weeklyRate } from './nutrition'
-import { alternatives, AREAS, buildChosenDay, buildProgram, estimateMinutes, nextDay, type Area } from './program'
+import { alternatives, AREAS, buildChosenDay, buildProgram, estimateMinutes, nextDay } from './program'
 import { advise, platesPerSide, startingKg, warmUp } from './progression'
 import { goalProgress, oneRepMax, recordsIn, weekStreak, weeklySets } from './stats'
-import type { Effort, Joint, Muscle, Profile, Slot, WeighIn, Workout } from './types'
+import type { Area, Effort, Joint, Profile, Slot, WeighIn, Workout } from './types'
 
 const TODAY = '2027-03-10'
 const NOW = new Date('2027-03-10T18:00:00').getTime()
@@ -13,7 +13,7 @@ const DAY = 86_400_000
 
 const person = (over: Partial<Profile> = {}): Profile => ({
   name: 'Sam', sex: 'male', birthDate: '1995-06-15', heightCm: 178, level: 'beginner', focus: 'muscle', setup: 'gym',
-  daysPerWeek: 3, sessionLength: 60, activity: 'sitting', protect: [], calorieAdjustment: 0, calorieAdjustedOn: null, ...over,
+  daysPerWeek: 3, sessionLength: 60, areas: ['full'], activity: 'sitting', protect: [], calorieAdjustment: 0, calorieAdjustedOn: null, ...over,
 })
 
 const press: Slot = { exerciseId: 'dumbbell-bench', sets: 3, min: 8, max: 12, restSec: 120 }
@@ -86,11 +86,47 @@ describe('program', () => {
               report('enough exercises', picks.length >= 2)
               report('no repeats', new Set(picks).size === picks.length)
               report('fits the time', picks.length <= 3 || estimateMinutes(slots) <= sessionLength + 3)
-              report('trains the area', picks.every((e) => e.muscles.some((m) => (AREAS[area].muscles as Muscle[]).includes(m))))
-              report('starts with the area', (AREAS[area].muscles as Muscle[]).includes(picks[0]!.muscles[0]!) || setup === 'bodyweight')
+              report('trains the area', picks.every((e) => e.muscles.some((m) => AREAS[area].muscles.includes(m))))
+              report('starts with the area', AREAS[area].muscles.includes(picks[0]!.muscles[0]!) || setup === 'bodyweight')
               report('suits the person', picks.every((e) => e.setups.includes(setup) && !e.stresses.some((j) => protect.includes(j)) && (level !== 'beginner' || e.beginnerFriendly)))
             }
     expect(problems.slice(0, 12)).toEqual([])
+  })
+
+  it('builds a whole week around any body parts, with rest for each muscle', () => {
+    const problems: string[] = []
+    const parts = (Object.keys(AREAS) as Area[]).filter((a) => a !== 'full')
+    const choices = Array.from({ length: 2 ** parts.length - 1 }, (_, i) => parts.filter((_, bit) => (i + 1) & (1 << bit)))
+    for (const areas of choices)
+      for (const daysPerWeek of [2, 3, 4, 5, 6] as const)
+        for (const level of ['beginner', 'advanced'] as const)
+          for (const setup of ['gym', 'dumbbells', 'bodyweight'] as const)
+            for (const sessionLength of [30, 60] as const)
+              for (const protect of [joints[0]!, joints.at(-1)!]) {
+                const p = person({ areas, daysPerWeek, level, setup, sessionLength, protect })
+                const { days, why } = buildProgram(p, NOW, TODAY)
+                const report = (rule: string, ok: boolean) => ok || problems.push(`${rule}: ${areas} ${daysPerWeek}d ${level} ${setup} ${sessionLength} ${protect}`)
+                const main = days.map((d) => d.slots.map((s) => exercise(s.exerciseId).muscles[0]!))
+                const wanted = areas.flatMap((a) => AREAS[a].muscles)
+                report('unique days', new Set(days.map((d) => d.id)).size === days.length)
+                report('enough exercises', days.every((d) => d.slots.length >= 2))
+                report('only the chosen parts', days.every((d) => d.slots.every((s) => exercise(s.exerciseId).muscles.some((m) => wanted.includes(m)))))
+                report('fits the time', days.every((d) => d.slots.length <= 3 || estimateMinutes(d.slots) <= sessionLength + 3))
+                const covered = areas.every((a) => main.flat().some((m) => AREAS[a].muscles.includes(m)))
+                report('says when a part is missing', covered !== why.some((w) => w.startsWith('There is no main exercise')))
+                if (setup === 'gym' && !protect.length && areas.length <= main.flat().length) report('every part is trained', covered)
+                if (days.length > 3 && setup === 'gym' && !protect.length) report('no main muscle two days in a row', main.every((d, i) => i === 0 || !d.some((m) => main[i - 1]!.includes(m))))
+              }
+    expect(problems.length, problems.slice(0, 10).join('\n')).toBe(0)
+  })
+
+  it('names body-part plans and limits how often one part is trained', () => {
+    const legs = buildProgram(person({ areas: ['legs'], daysPerWeek: 5 }), NOW, TODAY)
+    expect(legs.name).toBe('Legs, three times a week')
+    expect(legs.days.map((d) => d.name)).toEqual(['Legs A', 'Legs B', 'Legs C'])
+    expect(legs.why.join(' ')).toContain('You offered 5 days')
+    const both = buildProgram(person({ areas: ['legs', 'chest'], daysPerWeek: 4 }), NOW, TODAY)
+    expect(both.days.map((d) => d.name)).toEqual(['Chest A', 'Legs A', 'Chest B', 'Legs B'])
   })
 
   it('shares a short session between the areas chosen', () => {

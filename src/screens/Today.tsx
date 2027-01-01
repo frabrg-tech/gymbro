@@ -5,9 +5,10 @@ import { adjustCalories, startWorkout } from '../data/actions'
 import { db } from '../data/db'
 import { useApp } from '../data/useAppData'
 import { daysBetween, shiftDay, toDay, weekStart } from '../domain/dates'
+import { exercise } from '../domain/exercises'
 import { calorieCheck, targets, total } from '../domain/nutrition'
 import { estimateMinutes, nextDay } from '../domain/program'
-import { trainedDays, weekStreak } from '../domain/stats'
+import { musclesTrained, trainedDays, weekStreak } from '../domain/stats'
 import type { ProgramDay } from '../domain/types'
 import { WeekBar } from '../ui/Bar'
 import { kg, longDate, num, plural, relativeDay } from '../ui/format'
@@ -43,7 +44,8 @@ export function Today() {
   const lastWeighIn = weighIns.at(-1)!
   const change = calorieCheck(profile, weighIns, bodyKg, today)
   const weighInDue = daysBetween(lastWeighIn.day, today) >= WEIGH_IN_EVERY_DAYS
-  const twoInARow = !doneToday && trained.has(shiftDay(today, -1)) && program.days.every((d) => d.id.startsWith('full'))
+  const yesterday = musclesTrained(finished, shiftDay(today, -1))
+  const stillTired = up.slots.filter((s) => yesterday.has(exercise(s.exerciseId).muscles[0]!)).length >= up.slots.length / 2
 
   return (
     <>
@@ -70,7 +72,7 @@ export function Today() {
           <p>Next workout, about {estimateMinutes(up.slots)} min</p>
           <h2>{up.name}</h2>
           <SlotList slots={up.slots} />
-          {twoInARow && <p className="muted">You trained your whole body yesterday. Tomorrow is a better day for this one.</p>}
+          {stillTired && <p className="muted">You trained these muscles yesterday. Tomorrow is a better day for this one.</p>}
           <button className="primary" onClick={() => begin(up)}>Start workout</button>
           <button onClick={() => setChoosing(true)}>Choose what to train</button>
         </section>

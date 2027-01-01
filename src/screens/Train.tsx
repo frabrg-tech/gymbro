@@ -30,7 +30,7 @@ export function Train() {
       ))}
       {!inProgress && <button onClick={() => setChoosing(true)}>Choose what to train</button>}
       {choosing && <ChooseSheet onClose={() => setChoosing(false)} onStart={begin} />}
-      <p className="muted">Different days, time or equipment? Change them in <a href="#/you">You</a> and the plan is rebuilt.</p>
+      <p className="muted">Different days, body parts or equipment? Change them in <a href="#/you">You</a> and the plan is rebuilt.</p>
 
       <h2>History</h2>
       {finished.length === 0 && <p className="muted">Finished workouts show up here with every set you did.</p>}

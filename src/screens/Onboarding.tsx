@@ -9,7 +9,7 @@ import { num } from '../ui/format'
 import { DayPlan } from './DayPlan'
 import { AimFields, BodyFields, checkBody, ScheduleFields, toProfile, type Draft, type Problems } from './ProfileFields'
 
-const EMPTY: Draft = { name: '', sex: 'male', birthDate: '', heightCm: null, level: 'beginner', focus: 'muscle', setup: 'gym', daysPerWeek: 3, sessionLength: 60, activity: 'sitting', protect: [], calorieAdjustment: 0, calorieAdjustedOn: null }
+const EMPTY: Draft = { name: '', sex: 'male', birthDate: '', heightCm: null, level: 'beginner', focus: 'muscle', setup: 'gym', daysPerWeek: 3, sessionLength: 60, areas: ['full'], activity: 'sitting', protect: [], calorieAdjustment: 0, calorieAdjustedOn: null }
 
 const TITLES = ['About you', 'Your training', 'Your week', 'Your plan']
 

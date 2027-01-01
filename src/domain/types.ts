@@ -4,6 +4,8 @@ export type Focus = 'muscle' | 'strength' | 'fat_loss' | 'health'
 export type Setup = 'gym' | 'dumbbells' | 'bodyweight'
 export type DailyActivity = 'sitting' | 'mixed' | 'on_feet' | 'physical'
 export type Joint = 'shoulder' | 'lower_back' | 'knee' | 'wrist'
+/** What someone can choose to train, for one day or for the whole plan. */
+export type Area = 'full' | 'chest' | 'shoulders' | 'arms' | 'back' | 'core' | 'legs' | 'glutes'
 export type SessionLength = 30 | 45 | 60
 export type DaysPerWeek = 2 | 3 | 4 | 5 | 6
 
@@ -20,6 +22,8 @@ export interface Profile {
   setup: Setup
   daysPerWeek: DaysPerWeek
   sessionLength: SessionLength
+  /** Parts the plan is built around. `['full']` trains everything. */
+  areas: Area[]
   activity: DailyActivity
   protect: Joint[]
   /** Kcal added to the formula after the coach compares it with real weigh-ins. */

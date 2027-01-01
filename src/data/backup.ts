@@ -1,5 +1,6 @@
 import { toDay } from '../domain/dates'
-import { db } from './db'
+import type { Profile } from '../domain/types'
+import { db, upToDate } from './db'
 
 const FORMAT = 'gymbro-backup'
 const VERSION = 1
@@ -34,11 +35,12 @@ function parse(text: string): Backup {
 
 /** Replaces everything. A failure part-way leaves the current data untouched. */
 export async function importBackup(text: string): Promise<void> {
-  const backup = parse(text)
+  const { tables } = parse(text)
+  tables.profile = (tables.profile as Profile[]).map(upToDate)
   await db.transaction('rw', db.tables, async () => {
     for (const t of db.tables) {
       await t.clear()
-      await t.bulkAdd(backup.tables[t.name]!)
+      await t.bulkAdd(tables[t.name]!)
     }
   })
 }

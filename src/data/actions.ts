@@ -25,7 +25,7 @@ export async function completeSetup(profile: Profile, kg: number): Promise<void>
   void navigator.storage?.persist?.()
 }
 
-const PLAN_FIELDS = ['level', 'focus', 'setup', 'daysPerWeek', 'sessionLength', 'birthDate', 'protect'] as const
+const PLAN_FIELDS = ['level', 'focus', 'setup', 'daysPerWeek', 'sessionLength', 'areas', 'birthDate', 'protect'] as const
 
 /** Rebuilds the program only when something it depends on changed, so swaps survive other edits. */
 export async function saveProfile(next: Profile): Promise<{ rebuilt: boolean }> {

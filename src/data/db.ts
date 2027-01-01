@@ -5,6 +5,9 @@ import type { FoodEntry, Goal, Profile, Program, UsedFood, WeighIn, Workout } fr
 const ONLY = 1
 type Single<T> = T & { key: typeof ONLY }
 
+/** Fills in what profiles saved by the first version did not have. */
+export const upToDate = (p: Profile): Profile => ({ ...p, areas: p.areas ?? ['full'] })
+
 class GymDb extends Dexie {
   profile!: Table<Single<Profile>, number>
   program!: Table<Single<Program>, number>
@@ -25,6 +28,7 @@ class GymDb extends Dexie {
       foods: 'id, usedAt',
       goals: 'id',
     })
+    this.version(2).upgrade((tx) => tx.table('profile').toCollection().modify((p, row) => { row.value = upToDate(p) }))
   }
 }
 

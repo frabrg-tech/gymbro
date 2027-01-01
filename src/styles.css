@@ -237,11 +237,11 @@ th:last-child, td:last-child { text-align: right; }
 .right svg.lucide { color: var(--good); }
 .steps { list-style: decimal; padding-left: 20px; display: grid; gap: 6px; }
 .exercises li { padding: 0; }
-.exercises button { flex: 1; width: 100%; margin: 0; justify-content: flex-start; gap: 12px; padding: 6px 0; border: 0; border-radius: 8px; background: none; font-weight: 400; text-align: left; }
-.exercises button > :nth-child(2) { flex: 1; }
+.exercises button { flex: 1; min-width: 0; margin: 0; justify-content: flex-start; gap: 12px; padding: 6px 0; border: 0; border-radius: 8px; background: none; font-weight: 400; text-align: left; }
+.exercises button > :nth-child(2) { flex: 1; min-width: 0; white-space: normal; }
 .chosen { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .sheet-body > .stay { position: sticky; bottom: calc(14px + env(safe-area-inset-bottom)); }
-.stay:disabled { opacity: 1; background: var(--raised); border-color: var(--raised); color: var(--muted); }
+.area-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 
 /* Loaded bar */
 .bar { display: grid; gap: 8px; }

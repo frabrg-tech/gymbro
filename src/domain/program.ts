@@ -1,6 +1,6 @@
 import { ageOn } from './dates'
 import { EXERCISES, exercise, type Exercise, type Pattern } from './exercises'
-import type { Day, Muscle, Prescription, Profile, Program, ProgramDay, Slot, Workout } from './types'
+import type { Area, Day, DaysPerWeek, Muscle, Prescription, Profile, Program, ProgramDay, Slot, Workout } from './types'
 
 interface DayTemplate {
   id: string
@@ -110,11 +110,17 @@ export function estimateMinutes(slots: Prescription[]): number {
 
 const MIN_SLOTS = 3
 
+/** One place in a session, which may belong to a part of the body. */
+interface Turn {
+  pattern: Pattern
+  only?: Set<Muscle>
+}
+
 /** Picks exercises in order of importance until the session is full. */
-function fill(patterns: Pattern[], p: Profile, today: Day, week: Map<string, number>, only?: Set<Muscle>): Slot[] {
+function fill(turns: Turn[], p: Profile, today: Day, week: Map<string, number>): Slot[] {
   const used = new Set<string>()
   const slots: Slot[] = []
-  for (const pattern of patterns) {
+  for (const { pattern, only } of turns) {
     const e = pick(pattern, p, { today: used, week, ...(only && { only }) })
     if (!e) continue
     const slot: Slot = { exerciseId: e.id, ...prescribe(e, p, today) }
@@ -126,26 +132,86 @@ function fill(patterns: Pattern[], p: Profile, today: Day, week: Map<string, num
   return slots
 }
 
-export function buildProgram(p: Profile, now: number, today: Day): Program {
-  const lifting = p.level === 'beginner' ? (Math.min(p.daysPerWeek, 4) as 2 | 3 | 4) : p.daysPerWeek
-  const split = SPLITS[lifting]
-  const week = new Map<string, number>()
-
-  const days = split.days.map(({ id, name, patterns }): ProgramDay => ({ id, name, slots: fill(patterns, p, today, week) }))
-
-  return { name: split.name, why: explain(p, lifting, split.why, today), days, createdAt: now }
+interface Split {
+  name: string
+  why: string[]
+  days: { id: string; name: string; turns: Turn[] }[]
 }
 
-function explain(p: Profile, lifting: number, splitWhy: string, today: Day): string[] {
+export function buildProgram(p: Profile, now: number, today: Day): Program {
+  const split = p.areas.includes('full') ? balancedSplit(p) : areaSplit(p)
+  const week = new Map<string, number>()
+  const days = split.days.map(({ id, name, turns }): ProgramDay => ({ id, name, slots: fill(turns, p, today, week) }))
+  const trained = new Set(days.flatMap((d) => d.slots.map((s) => exercise(s.exerciseId).muscles[0]!)))
+  const missing = AREA_ORDER.filter((a) => p.areas.includes(a) && !AREAS[a].muscles.some((m) => trained.has(m)))
+  const noRoom = missing.length ? [`There is no main exercise for ${areaNames(missing).toLowerCase()}, because of the time or equipment you have. Longer sessions or fewer parts can fix that.`] : []
+  return { name: split.name, why: [...split.why, ...noRoom, ...personalNotes(p, today)], days, createdAt: now }
+}
+
+function liftingDays(p: Profile): DaysPerWeek {
+  return p.level === 'beginner' && p.daysPerWeek > 4 ? 4 : p.daysPerWeek
+}
+
+function balancedSplit(p: Profile): Split {
+  const lifting = liftingDays(p)
+  const { name, why, days } = SPLITS[lifting]
+  const fewer = `You offered ${p.daysPerWeek} days. In your first months ${lifting} lifting days is enough, so use the others for a walk or easy cardio.`
+  const turns = (patterns: Pattern[]) => patterns.map((pattern) => ({ pattern }))
+  return { name, why: lifting < p.daysPerWeek ? [why, fewer] : [why], days: days.map((d) => ({ id: d.id, name: d.name, turns: turns(d.patterns) })) }
+}
+
+const TIMES = { 1: 'once', 2: 'twice', 3: 'three times', 4: 'four times', 5: 'five times', 6: 'six times' } as const
+const MAX_SAME_MUSCLE_DAYS = 3
+
+/**
+ * Up to three days, every session trains all the chosen parts and a rest day follows.
+ * With more days, two groups take turns so no muscle is trained two days in a row.
+ */
+function areaSplit(p: Profile): Split {
+  const areas = AREA_ORDER.filter((a) => p.areas.includes(a))
+  const groups = splitGroups(areas)
+  const wanted = liftingDays(p)
+  const alternate = wanted > MAX_SAME_MUSCLE_DAYS && groups.length === 2
+  const lifting = alternate ? wanted : (Math.min(wanted, MAX_SAME_MUSCLE_DAYS) as DaysPerWeek)
+
+  const days = Array.from({ length: lifting }, (_, i) => {
+    const group = alternate ? groups[i % 2]! : areas
+    const round = alternate ? Math.floor(i / 2) : i
+    // Each session starts where a short one would have stopped, so no part is always tired or left out.
+    const first = (round * (group.length > MIN_SLOTS ? MIN_SLOTS : 1)) % group.length
+    const turned = [...group.slice(first), ...group.slice(0, first)]
+    const letter = 'ABC'[round]!
+    return { id: `${group.join('-')}-${letter.toLowerCase()}`, name: `${areaNames(group)} ${letter}`, turns: takeTurns(turned) }
+  })
+
+  const why = [alternate ? `Your plan trains ${areaNames(areas).toLowerCase()}. The parts take turns, so each one rests while you train the other.` : `Every session trains ${areaNames(areas).toLowerCase()}. Leave at least one day between sessions.`]
+  if (lifting < p.daysPerWeek) why.push(`You offered ${p.daysPerWeek} days, but ${alternate ? 'in your first months' : 'for the same muscles'} ${lifting} is enough. They grow on the days you rest.`)
+  why.push('The other muscles are not in this plan. Train them now and then with "Choose what to train", or switch to full body, to stay balanced.')
+  return { name: `${areaNames(areas)}, ${TIMES[lifting]} a week`, why, days }
+}
+
+/** Two halves that share no muscle, or one group when that is not possible. Legs and glutes stay together. */
+function splitGroups(areas: Area[]): Area[][] {
+  const clusters: Area[][] = []
+  for (const area of areas) {
+    const shared = clusters.find((c) => AREAS[area].muscles.some((m) => musclesIn(c).has(m)))
+    if (shared) shared.push(area)
+    else clusters.push([area])
+  }
+  if (clusters.length < 2) return [areas]
+  const half = Math.ceil(clusters.length / 2)
+  return [clusters.slice(0, half).flat(), clusters.slice(half).flat()]
+}
+
+function personalNotes(p: Profile, today: Day): string[] {
   const age = ageOn(p.birthDate, today)
-  const why = [splitWhy]
-  if (lifting < p.daysPerWeek) why.push(`You offered ${p.daysPerWeek} days. In your first months ${lifting} lifting days is enough, so use the others for a walk or easy cardio.`)
-  if (p.level === 'beginner') why.push('The exercises are ones you can learn safely without a spotter. Barbell lifts come in when you move to intermediate.')
-  if (age < 18) why.push('You are under 18, so the plan uses moderate weights and higher reps. Ask a coach to check your form.')
-  else if (age >= 60) why.push('From 60 on, the plan uses higher reps and longer rests, which is easier on your joints.')
-  else if (age >= 50) why.push('Rests are 30 seconds longer because recovery between sets slows down with age.')
-  if (p.protect.length) why.push(`Exercises that load your ${p.protect.map((j) => j.replace('_', ' ')).join(' and ')} are left out.`)
-  return why
+  const notes: string[] = []
+  if (p.level === 'beginner') notes.push('The exercises are ones you can learn safely without a spotter. Barbell lifts come in when you move to intermediate.')
+  if (age < 18) notes.push('You are under 18, so the plan uses moderate weights and higher reps. Ask a coach to check your form.')
+  else if (age >= 60) notes.push('From 60 on, the plan uses higher reps and longer rests, which is easier on your joints.')
+  else if (age >= 50) notes.push('Rests are 30 seconds longer because recovery between sets slows down with age.')
+  if (p.protect.length) notes.push(`Exercises that load your ${p.protect.map((j) => j.replace('_', ' ')).join(' and ')} are left out.`)
+  return notes
 }
 
 export function alternatives(exerciseId: string, p: Profile, taken: string[]): Exercise[] {
@@ -171,8 +237,7 @@ interface AreaPlan {
 
 const EVERY_MUSCLE: Muscle[] = ['chest', 'back', 'shoulders', 'biceps', 'triceps', 'quads', 'hamstrings', 'glutes', 'calves', 'core']
 
-/** What someone can choose to train on a given day. */
-export const AREAS = {
+export const AREAS: Record<Area, AreaPlan> = {
   full: { label: 'Full body', muscles: EVERY_MUSCLE, patterns: ['squat', 'push_h', 'pull_h', 'hinge', 'push_v', 'pull_v', 'core', 'biceps', 'triceps', 'calf'] },
   chest: { label: 'Chest', muscles: ['chest'], patterns: ['push_h', 'push_h', 'chest_fly', 'push_h'] },
   back: { label: 'Back', muscles: ['back'], patterns: ['pull_v', 'pull_h', 'pull_h', 'back_ext', 'pull_v'] },
@@ -181,17 +246,26 @@ export const AREAS = {
   legs: { label: 'Legs', muscles: ['quads', 'hamstrings', 'glutes', 'calves'], patterns: ['squat', 'hinge', 'lunge', 'hamstring', 'quad', 'calf'] },
   glutes: { label: 'Glutes', muscles: ['glutes'], patterns: ['hinge', 'lunge', 'glute_iso', 'squat', 'hinge'] },
   core: { label: 'Core', muscles: ['core'], patterns: ['core', 'core', 'core', 'core'] },
-} satisfies Record<string, AreaPlan>
+}
 
-export type Area = keyof typeof AREAS
+/** Keeps parts that work together in the same half of a split week. */
+const AREA_ORDER: Area[] = ['chest', 'shoulders', 'arms', 'back', 'core', 'legs', 'glutes']
+
+const musclesIn = (areas: Area[]) => new Set(areas.flatMap((a) => AREAS[a].muscles))
+
+const areaNames = (areas: Area[]) =>
+  areas.map((a, i) => (i === 0 ? AREAS[a].label : AREAS[a].label.toLowerCase())).join(', ').replace(/, ([^,]*)$/, ' and $1')
+
+/** One exercise for each part, then a second for each, and so on. */
+function takeTurns(areas: Area[]): Turn[] {
+  const lists = areas.map((a) => AREAS[a].patterns.map((pattern): Turn => ({ pattern, only: musclesIn([a]) })))
+  const longest = Math.max(0, ...lists.map((l) => l.length))
+  return Array.from({ length: longest }, (_, i) => lists.flatMap((l) => l[i] ?? [])).flat()
+}
 
 export const CHOSEN_DAY_ID = 'chosen'
 
-/** A one-off workout. Several areas take turns, so a short session still covers each one. */
+/** A one-off workout outside the plan. */
 export function buildChosenDay(areas: Area[], p: Profile, today: Day): ProgramDay {
-  const plans: AreaPlan[] = areas.map((a) => AREAS[a])
-  const turns = Array.from({ length: Math.max(0, ...plans.map((a) => a.patterns.length)) }, (_, i) => plans.flatMap((a) => a.patterns[i] ?? [])).flat()
-  const muscles = new Set(plans.flatMap((a) => a.muscles))
-  const name = plans.map((a, i) => (i === 0 ? a.label : a.label.toLowerCase())).join(', ').replace(/, ([^,]*)$/, ' and $1')
-  return { id: CHOSEN_DAY_ID, name, slots: fill(turns, p, today, new Map(), muscles) }
+  return { id: CHOSEN_DAY_ID, name: areaNames(areas), slots: fill(takeTurns(areas), p, today, new Map()) }
 }
