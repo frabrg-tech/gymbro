@@ -13,6 +13,7 @@ import { WeekBar } from '../ui/Bar'
 import { kg, longDate, num, plural, relativeDay } from '../ui/format'
 import { go, useToday } from '../ui/hooks'
 import { Meter, notify } from '../ui/kit'
+import { ChooseSheet } from './ChooseSheet'
 import { SlotList } from './DayPlan'
 import { WeighInSheet } from './WeighInSheet'
 
@@ -27,6 +28,7 @@ export function Today() {
   const { profile, program, finished, inProgress, weighIns, bodyKg } = useApp()
   const today = useToday()
   const [weighing, setWeighing] = useState(false)
+  const [choosing, setChoosing] = useState(false)
   const foods = useLiveQuery(() => db.foodLog.where('day').equals(today).toArray(), [today])
 
   const perWeek = program.days.length
@@ -34,7 +36,7 @@ export function Today() {
   const streak = weekStreak(finished, perWeek, today)
   const trained = trainedDays(finished)
   const doneToday = trained.has(today)
-  const up = nextDay(program, finished.at(-1)?.programDayId ?? null)
+  const up = nextDay(program, finished)
   const plan = targets(profile, bodyKg, today)
   const eaten = total(foods ?? [])
   const left = plan.kcal - eaten.kcal
@@ -61,6 +63,7 @@ export function Today() {
           <p>Done for today</p>
           <h2>Rest and eat well</h2>
           <p className="muted">Next up is {up.name}. {program.days.length <= 3 ? 'Leave at least one day before it.' : 'Muscles grow while you recover.'}</p>
+          <button onClick={() => setChoosing(true)}>Train something else</button>
         </section>
       ) : (
         <section className="card hero">
@@ -69,6 +72,7 @@ export function Today() {
           <SlotList slots={up.slots} />
           {twoInARow && <p className="muted">You trained your whole body yesterday. Tomorrow is a better day for this one.</p>}
           <button className="primary" onClick={() => begin(up)}>Start workout</button>
+          <button onClick={() => setChoosing(true)}>Choose what to train</button>
         </section>
       )}
 
@@ -109,6 +113,7 @@ export function Today() {
           <button onClick={() => setWeighing(true)}><Scale size={18} aria-hidden="true" /> Log weight</button>
         </div>
       </section>
+      {choosing && <ChooseSheet onClose={() => setChoosing(false)} onStart={begin} />}
       {weighing && <WeighInSheet onClose={() => setWeighing(false)} />}
     </>
   )

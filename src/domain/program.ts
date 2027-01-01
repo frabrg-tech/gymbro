@@ -1,6 +1,6 @@
 import { ageOn } from './dates'
 import { EXERCISES, exercise, type Exercise, type Pattern } from './exercises'
-import type { Day, Prescription, Profile, Program, ProgramDay, Slot } from './types'
+import type { Day, Muscle, Prescription, Profile, Program, ProgramDay, Slot, Workout } from './types'
 
 interface DayTemplate {
   id: string
@@ -41,6 +41,10 @@ const FALLBACK: Partial<Record<Pattern, Pattern>> = {
   triceps: 'push_h',
   hamstring: 'hinge',
   quad: 'lunge',
+  push_h: 'triceps',
+  chest_fly: 'push_h',
+  rear_delt: 'pull_v',
+  glute_iso: 'hinge',
 }
 
 function suits(e: Exercise, p: Profile): boolean {
@@ -55,13 +59,25 @@ function candidates(pattern: Pattern, p: Profile): Exercise[] {
 /** Unloaded versions of big lifts are for people without equipment or with a joint to protect. */
 const isStopgap = (e: Exercise, p: Profile) => p.setup !== 'bodyweight' && e.load === 'bodyweight' && e.beginnerFriendly && COMPOUND.has(e.pattern)
 
-/** Prefers exercises used least this week, so repeated patterns bring variety. */
-function pick(pattern: Pattern, p: Profile, today: Set<string>, week: Map<string, number>): Exercise | null {
+interface Choice {
+  today: Set<string>
+  /** Times each exercise is already used this week. */
+  week: Map<string, number>
+  /** Limits the choice to exercises that train one of these. */
+  only?: Set<Muscle>
+}
+
+/** Prefers the muscles asked for, then exercises used least this week, so repeated patterns bring variety. */
+function pick(pattern: Pattern, p: Profile, { today, week, only }: Choice): Exercise | null {
+  const rank = (e: Exercise) => [Number(isStopgap(e, p)), only && !only.has(e.muscles[0]!) ? 1 : 0, week.get(e.id) ?? 0]
   const seen = new Set<Pattern>()
   for (let at: Pattern | undefined = pattern; at && !seen.has(at); at = FALLBACK[at]) {
     seen.add(at)
-    const free = candidates(at, p).filter((e) => !today.has(e.id))
-    const best = free.sort((a, b) => Number(isStopgap(a, p)) - Number(isStopgap(b, p)) || (week.get(a.id) ?? 0) - (week.get(b.id) ?? 0))[0]
+    const free = candidates(at, p).filter((e) => !today.has(e.id) && (!only || e.muscles.some((m) => only.has(m))))
+    const best = free.sort((a, b) => {
+      const [x, y] = [rank(a), rank(b)]
+      return x[0]! - y[0]! || x[1]! - y[1]! || x[2]! - y[2]!
+    })[0]
     if (best) return best
   }
   return null
@@ -94,25 +110,28 @@ export function estimateMinutes(slots: Prescription[]): number {
 
 const MIN_SLOTS = 3
 
+/** Picks exercises in order of importance until the session is full. */
+function fill(patterns: Pattern[], p: Profile, today: Day, week: Map<string, number>, only?: Set<Muscle>): Slot[] {
+  const used = new Set<string>()
+  const slots: Slot[] = []
+  for (const pattern of patterns) {
+    const e = pick(pattern, p, { today: used, week, ...(only && { only }) })
+    if (!e) continue
+    const slot: Slot = { exerciseId: e.id, ...prescribe(e, p, today) }
+    if (slots.length >= MIN_SLOTS && estimateMinutes([...slots, slot]) > p.sessionLength + 3) continue
+    slots.push(slot)
+    used.add(e.id)
+    week.set(e.id, (week.get(e.id) ?? 0) + 1)
+  }
+  return slots
+}
+
 export function buildProgram(p: Profile, now: number, today: Day): Program {
   const lifting = p.level === 'beginner' ? (Math.min(p.daysPerWeek, 4) as 2 | 3 | 4) : p.daysPerWeek
   const split = SPLITS[lifting]
   const week = new Map<string, number>()
 
-  const days = split.days.map(({ id, name, patterns }): ProgramDay => {
-    const used = new Set<string>()
-    const slots: Slot[] = []
-    for (const pattern of patterns) {
-      const e = pick(pattern, p, used, week)
-      if (!e) continue
-      const slot: Slot = { exerciseId: e.id, ...prescribe(e, p, today) }
-      if (slots.length >= MIN_SLOTS && estimateMinutes([...slots, slot]) > p.sessionLength + 3) continue
-      slots.push(slot)
-      used.add(e.id)
-      week.set(e.id, (week.get(e.id) ?? 0) + 1)
-    }
-    return { id, name, slots }
-  })
+  const days = split.days.map(({ id, name, patterns }): ProgramDay => ({ id, name, slots: fill(patterns, p, today, week) }))
 
   return { name: split.name, why: explain(p, lifting, split.why, today), days, createdAt: now }
 }
@@ -137,7 +156,42 @@ export function alternatives(exerciseId: string, p: Profile, taken: string[]): E
   return [...same, ...similar]
 }
 
-export function nextDay(program: Program, lastDayId: string | null): ProgramDay {
-  const at = program.days.findIndex((d) => d.id === lastDayId)
+/** Workouts outside the plan, such as a chest-only day, do not move it forward. */
+export function nextDay(program: Program, finished: Workout[]): ProgramDay {
+  const last = finished.findLast((w) => program.days.some((d) => d.id === w.programDayId))
+  const at = program.days.findIndex((d) => d.id === last?.programDayId)
   return program.days[(at + 1) % program.days.length]!
+}
+
+interface AreaPlan {
+  label: string
+  muscles: Muscle[]
+  patterns: Pattern[]
+}
+
+const EVERY_MUSCLE: Muscle[] = ['chest', 'back', 'shoulders', 'biceps', 'triceps', 'quads', 'hamstrings', 'glutes', 'calves', 'core']
+
+/** What someone can choose to train on a given day. */
+export const AREAS = {
+  full: { label: 'Full body', muscles: EVERY_MUSCLE, patterns: ['squat', 'push_h', 'pull_h', 'hinge', 'push_v', 'pull_v', 'core', 'biceps', 'triceps', 'calf'] },
+  chest: { label: 'Chest', muscles: ['chest'], patterns: ['push_h', 'push_h', 'chest_fly', 'push_h'] },
+  back: { label: 'Back', muscles: ['back'], patterns: ['pull_v', 'pull_h', 'pull_h', 'back_ext', 'pull_v'] },
+  shoulders: { label: 'Shoulders', muscles: ['shoulders'], patterns: ['push_v', 'side_delt', 'rear_delt', 'push_v'] },
+  arms: { label: 'Arms', muscles: ['biceps', 'triceps'], patterns: ['biceps', 'triceps', 'biceps', 'triceps', 'triceps'] },
+  legs: { label: 'Legs', muscles: ['quads', 'hamstrings', 'glutes', 'calves'], patterns: ['squat', 'hinge', 'lunge', 'hamstring', 'quad', 'calf'] },
+  glutes: { label: 'Glutes', muscles: ['glutes'], patterns: ['hinge', 'lunge', 'glute_iso', 'squat', 'hinge'] },
+  core: { label: 'Core', muscles: ['core'], patterns: ['core', 'core', 'core', 'core'] },
+} satisfies Record<string, AreaPlan>
+
+export type Area = keyof typeof AREAS
+
+export const CHOSEN_DAY_ID = 'chosen'
+
+/** A one-off workout. Several areas take turns, so a short session still covers each one. */
+export function buildChosenDay(areas: Area[], p: Profile, today: Day): ProgramDay {
+  const plans: AreaPlan[] = areas.map((a) => AREAS[a])
+  const turns = Array.from({ length: Math.max(0, ...plans.map((a) => a.patterns.length)) }, (_, i) => plans.flatMap((a) => a.patterns[i] ?? [])).flat()
+  const muscles = new Set(plans.flatMap((a) => a.muscles))
+  const name = plans.map((a, i) => (i === 0 ? a.label : a.label.toLowerCase())).join(', ').replace(/, ([^,]*)$/, ' and $1')
+  return { id: CHOSEN_DAY_ID, name, slots: fill(turns, p, today, new Map(), muscles) }
 }

@@ -1,0 +1,212 @@
+import { Pause, Play } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { exercise } from '../domain/exercises'
+import type { Muscle } from '../domain/types'
+import { FIGURES } from './poses'
+import { between, FLOOR_Y, solve, type Figure, type Joints, type Limb, type Load, type Point } from './rig'
+
+const CYCLE_MS = 3200
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** The exercise as a still picture, for lists. */
+export function FigureThumb({ id }: { id: string }) {
+  return <span className="thumb"><Drawing id={id} at={1} /></span>
+}
+
+/** The exercise moving between its two positions. */
+export function MovingFigure({ id }: { id: string }) {
+  const [playing, setPlaying] = useState(() => !reducedMotion())
+  const [at, setAt] = useState(0)
+
+  useEffect(() => {
+    if (!playing) return
+    let frame = 0
+    let last = performance.now()
+    let phase = 0
+    const tick = (now: number) => {
+      phase = (phase + (now - last) / CYCLE_MS) % 1
+      last = now
+      setAt((1 - Math.cos(phase * 2 * Math.PI)) / 2)
+      frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [playing, id])
+
+  return (
+    <button type="button" className="figure" onClick={() => setPlaying(!playing)} aria-label={`${playing ? 'Pause' : 'Play'} the ${exercise(id).name} drawing`}>
+      <Drawing id={id} at={at} />
+      <i aria-hidden="true">{playing ? <Pause size={14} /> : <Play size={14} />}</i>
+    </button>
+  )
+}
+
+function Drawing({ id, at }: { id: string; at: number }) {
+  const figure = FIGURES[id]
+  if (!figure) return null
+  const view = figure.view ?? 'side'
+  const pose = between(figure.start, figure.end, at)
+  const j = solve(pose, view)
+  const [main, ...helpers] = exercise(id).muscles
+  const tone = (m: Muscle) => (m === main ? 'main' : helpers.includes(m) ? 'helper' : null)
+  const [x, y, w, h] = frameOf(figure)
+  return (
+    <svg viewBox={`${x} ${y} ${w} ${h}`} aria-hidden="true">
+      {!figure.noFloor && <line className="floor" x1={x} x2={x + w} y1={FLOOR_Y + 1} y2={FLOOR_Y + 1} />}
+      {figure.scene?.map(([x1, y1, x2, y2, width], i) => <line key={i} className="scene" x1={x1} y1={y1} x2={x2} y2={y2} strokeWidth={width} />)}
+      {figure.load && <LoadBehind load={figure.load} j={j} />}
+      {view === 'side' ? <SideBody j={j} tone={tone} toes={j.toes} /> : <FrontBody j={j} tone={tone} />}
+      {figure.load && <LoadInHand load={figure.load} j={j} both={view === 'front'} />}
+    </svg>
+  )
+}
+
+type Tone = (m: Muscle) => 'main' | 'helper' | null
+
+const line = (a: Point, b: Point, width: number, className: string, key?: string) => <line key={key} className={className} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} strokeWidth={width} />
+
+/** A muscle belly on a bone. `front` is the distance towards the front of the body. */
+function Belly({ a, b, from, to, front, width, tone }: { a: Point; b: Point; from: number; to: number; front: number; width: number; tone: 'main' | 'helper' | null }) {
+  if (!tone) return null
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1
+  const [ux, uy] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length]
+  const mid = (from + to) / 2
+  const cx = a[0] + (b[0] - a[0]) * mid + uy * front
+  const cy = a[1] + (b[1] - a[1]) * mid - ux * front
+  return <ellipse className={tone} cx={cx} cy={cy} rx={(length * (to - from)) / 2} ry={width / 2} transform={`rotate(${(Math.atan2(uy, ux) * 180) / Math.PI} ${cx} ${cy})`} />
+}
+
+function SideBody({ j, tone, toes }: { j: Joints; tone: Tone; toes: [Point, Point] }) {
+  const leg = (l: Limb, toe: Point, part: string) => (
+    <g className={part}>
+      {line(l.to, toe, 6, 'limb')}
+      {line(l.joint, l.to, 9, 'limb')}
+      {line(l.from, l.joint, 13, 'limb')}
+    </g>
+  )
+  const arm = (l: Limb, part: string) => (
+    <g className={part}>
+      {part === 'near' && <>{line(l.joint, l.to, 10.5, 'halo')}{line(l.from, l.joint, 12.5, 'halo')}</>}
+      {line(l.joint, l.to, 6.5, 'limb')}
+      {line(l.from, l.joint, 8.5, 'limb')}
+      <circle cx={l.to[0]} cy={l.to[1]} r="4" />
+    </g>
+  )
+  const [near, far] = j.legs
+  const [nearArm, farArm] = j.arms
+  return (
+    <>
+      {arm(farArm, 'far')}
+      {leg(far, toes[1], 'far')}
+      <g className="near">
+        {line(j.hip, j.shoulder, 17, 'limb')}
+        {line(j.shoulder, j.head, 7, 'limb')}
+        <circle cx={j.head[0]} cy={j.head[1]} r="9.5" />
+      </g>
+      {leg(near, toes[0], 'near')}
+      <Belly a={j.hip} b={j.shoulder} from={0.58} to={0.98} front={-4.5} width={8} tone={tone('chest')} />
+      <Belly a={j.hip} b={j.shoulder} from={0.12} to={0.58} front={-5} width={6.5} tone={tone('core')} />
+      <Belly a={j.hip} b={j.shoulder} from={0.3} to={0.98} front={4.5} width={8} tone={tone('back')} />
+      <Belly a={j.hip} b={j.shoulder} from={-0.16} to={0.22} front={5} width={12} tone={tone('glutes')} />
+      <Belly a={near.from} b={near.joint} from={0.15} to={0.92} front={3} width={7} tone={tone('quads')} />
+      <Belly a={near.from} b={near.joint} from={0.22} to={0.95} front={-3.2} width={6.5} tone={tone('hamstrings')} />
+      <Belly a={near.joint} b={near.to} from={0.08} to={0.62} front={-2.2} width={6.5} tone={tone('calves')} />
+      {arm(nearArm, 'near')}
+      <Belly a={nearArm.from} b={nearArm.joint} from={0.25} to={0.95} front={1.8} width={5} tone={tone('biceps')} />
+      <Belly a={nearArm.from} b={nearArm.joint} from={0.2} to={0.95} front={-1.8} width={5} tone={tone('triceps')} />
+      {tone('shoulders') && <circle className={tone('shoulders')!} cx={nearArm.from[0]} cy={nearArm.from[1]} r="5.5" />}
+    </>
+  )
+}
+
+/** Drawn from behind, which is where the back muscles show. */
+function FrontBody({ j, tone }: { j: Joints; tone: Tone }) {
+  const [right, left] = j.arms
+  const top = right.from[1] - 3
+  const [cx, hipY] = j.hip
+  const back = tone('back')
+  return (
+    <>
+      <g className="near">
+        {j.legs.map((l, i) => <g key={i}>{line(l.to, j.toes[i]!, 6, 'limb')}{line(l.joint, l.to, 9, 'limb')}{line(l.from, l.joint, 13, 'limb')}</g>)}
+        <path d={`M${left.from[0]} ${top} L${right.from[0]} ${top} L${cx + 11} ${hipY + 3} L${cx - 11} ${hipY + 3} Z`} className="torso" />
+        {line(j.shoulder, j.head, 8, 'limb')}
+        <circle cx={j.head[0]} cy={j.head[1]} r="9.5" />
+      </g>
+      {back && [1, -1].map((s) => <path key={s} className={back} d={`M${cx + s * 2} ${top + 3} L${cx + s * 15} ${top + 5} C${cx + s * 17} ${top + 18} ${cx + s * 10} ${top + 30} ${cx + s * 2} ${top + 36} Z`} />)}
+      {j.arms.map((l, i) => (
+        <g key={i}>
+          <g className="near">{line(l.joint, l.to, 6.5, 'limb')}{line(l.from, l.joint, 8.5, 'limb')}<circle cx={l.to[0]} cy={l.to[1]} r="4" /></g>
+          <Belly a={l.from} b={l.joint} from={0.25} to={0.95} front={0} width={5} tone={tone('biceps')} />
+          {tone('shoulders') && <circle className={tone('shoulders')!} cx={l.from[0]} cy={l.from[1]} r="6.5" />}
+        </g>
+      ))}
+    </>
+  )
+}
+
+function LoadBehind({ load, j }: { load: Load; j: Joints }) {
+  const hand = j.arms[0].to
+  const foot = j.legs[0].to
+  switch (load.kind) {
+    case 'plate':
+      return <><circle className="plate" cx={hand[0]} cy={hand[1]} r={load.r} /><circle className="plate-hub" cx={hand[0]} cy={hand[1]} r={load.r * 0.35} /></>
+    case 'cable':
+      return line(load.from, load.to === 'foot' ? foot : hand, 1.5, 'rope')
+    case 'lever':
+      return line(load.from, hand, 4, 'scene')
+    case 'sled': {
+      const toe = j.toes[0]
+      const [dx, dy] = [toe[0] - foot[0], toe[1] - foot[1]]
+      const sole: Point = [-dy * 0.45, dx * 0.45]
+      return line([foot[0] - dx * 1.3 + sole[0], foot[1] - dy * 1.3 + sole[1]], [foot[0] + dx * 1.9 + sole[0], foot[1] + dy * 1.9 + sole[1]], 6, 'metal')
+    }
+    default:
+      return null
+  }
+}
+
+function LoadInHand({ load, j, both }: { load: Load; j: Joints; both: boolean }) {
+  const hands = both ? j.arms.map((a) => a.to) : [j.arms[0].to]
+  const foot = j.legs[0].to
+  switch (load.kind) {
+    case 'dumbbell':
+      return hands.map(([x, y], i) => (
+        <g key={i} transform={`translate(${x} ${y})${load.upright ? ' rotate(90)' : ''}`}>
+          {line([-7, 0], [7, 0], 3, 'metal')}
+          <rect className="metal-fill" x="-11" y="-5.5" width="6" height="11" rx="1.5" />
+          <rect className="metal-fill" x="5" y="-5.5" width="6" height="11" rx="1.5" />
+        </g>
+      ))
+    case 'handle':
+    case 'lever':
+    case 'cable':
+      if (load.kind === 'cable' && load.to === 'foot') return <circle className="metal-fill" cx={foot[0]} cy={foot[1]} r="5" />
+      return line([hands[0]![0], hands[0]![1] - 6], [hands[0]![0], hands[0]![1] + 6], 4, 'metal')
+    case 'ankle_pad':
+      return <circle className="metal-fill" cx={foot[0]} cy={foot[1]} r="6" />
+    default:
+      return null
+  }
+}
+
+const frames = new WeakMap<Figure, [number, number, number, number]>()
+const RATIO = 1.2
+const MIN_WIDTH = 150
+
+/** Fits both positions and the equipment, so the drawing does not jump or get cut off. */
+function frameOf(figure: Figure): [number, number, number, number] {
+  const known = frames.get(figure)
+  if (known) return known
+  const poses = [0, 0.5, 1].map((t) => solve(between(figure.start, figure.end, t), figure.view ?? 'side'))
+  const body = poses.flatMap((j) => [...[j.hip, j.shoulder, j.head].map((p) => ({ p, r: 11 })), ...[...j.arms, ...j.legs].flatMap((l) => [{ p: l.joint, r: 7 }, { p: l.to, r: figure.load?.kind === 'plate' ? figure.load.r : 12 }])])
+  const all = [...body, ...(figure.scene ?? []).flatMap(([x1, y1, x2, y2, w]) => [{ p: [x1, y1] as Point, r: w / 2 }, { p: [x2, y2] as Point, r: w / 2 }])]
+  const left = Math.min(...all.map(({ p, r }) => p[0] - r)) - 2
+  const right = Math.max(...all.map(({ p, r }) => p[0] + r)) + 2
+  const top = Math.min(...all.map(({ p, r }) => p[1] - r)) - 2
+  const bottom = figure.noFloor ? Math.max(...all.map(({ p, r }) => p[1] + r)) + 2 : FLOOR_Y + 4
+  const width = Math.max(right - left, (bottom - top) * RATIO, MIN_WIDTH)
+  const frame: [number, number, number, number] = [(left + right - width) / 2, bottom - width / RATIO, width, width / RATIO]
+  frames.set(figure, frame)
+  return frame
+}

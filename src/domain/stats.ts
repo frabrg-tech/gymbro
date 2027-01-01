@@ -81,6 +81,12 @@ export function trainedDays(finished: Workout[]): Set<Day> {
   return new Set(finished.map((w) => toDay(w.startedAt)))
 }
 
+/** Main muscles of every set done on that day. */
+export function musclesTrained(finished: Workout[], day: Day): Set<Muscle> {
+  const entries = finished.filter((w) => toDay(w.startedAt) === day).flatMap((w) => w.entries)
+  return new Set(entries.filter((e) => e.sets.some((s) => s.done)).map((e) => exercise(e.slot.exerciseId).muscles[0]!))
+}
+
 /** Weeks in a row that hit the target. The current week only counts once it is complete. */
 export function weekStreak(finished: Workout[], perWeek: number, today: Day): number {
   const count = new Map<Day, number>()

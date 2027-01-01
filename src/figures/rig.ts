@@ -1,0 +1,129 @@
+/** A jointed figure seen from the side, facing right. Units are roughly centimetres at half scale. */
+export type Point = readonly [x: number, y: number]
+
+export interface Pose {
+  hip: Point
+  /** Degrees from upright. Positive leans forward, -90 lies face up, 90 lies face down. */
+  torso: number
+  hand: Point
+  foot: Point
+  /** Direction of the toes in degrees. 0 points forward, 90 points down. */
+  toe?: number
+  /** Far arm and leg. They follow the near ones unless given. */
+  hand2?: Point
+  foot2?: Point
+  toe2?: number
+  /** Length of the arm as seen from the side: below 1 when it reaches towards the viewer. */
+  arm?: number
+  /** Set to -1 when the elbow points the other way from usual. */
+  elbow?: 1 | -1
+}
+
+/** In the front view, `hand` and `foot` are for one side and the other side mirrors them. */
+export type View = 'side' | 'front'
+
+export type Load =
+  | { kind: 'dumbbell'; upright?: true }
+  | { kind: 'plate'; r: number }
+  | { kind: 'handle' }
+  | { kind: 'cable'; from: Point; to?: 'foot' }
+  | { kind: 'lever'; from: Point }
+  | { kind: 'ankle_pad' }
+  | { kind: 'sled' }
+
+export interface Figure {
+  view?: View
+  start: Pose
+  end: Pose
+  load?: Load
+  /** Bench, box, bar and so on, as thick lines: x1, y1, x2, y2, width. */
+  scene?: [number, number, number, number, number][]
+  noFloor?: true
+}
+
+export const SIZE = { torso: 44, upperArm: 24, foreArm: 24, thigh: 34, shin: 34, foot: 11, head: 9, neck: 16 }
+export const FLOOR_Y = 150
+const SHOULDER_HALF = 17
+const HIP_HALF = 8
+
+export interface Limb {
+  from: Point
+  joint: Point
+  to: Point
+}
+
+export interface Joints {
+  hip: Point
+  shoulder: Point
+  head: Point
+  arms: [near: Limb, far: Limb]
+  legs: [near: Limb, far: Limb]
+  toes: [near: Point, far: Point]
+}
+
+const mix = (a: number, b: number, t: number) => a + (b - a) * t
+const mixPoint = (a: Point, b: Point, t: number): Point => [mix(a[0], b[0], t), mix(a[1], b[1], t)]
+const rad = (deg: number) => (deg * Math.PI) / 180
+
+export function between(a: Pose, b: Pose, t: number): Pose {
+  return {
+    hip: mixPoint(a.hip, b.hip, t),
+    torso: mix(a.torso, b.torso, t),
+    hand: mixPoint(a.hand, b.hand, t),
+    foot: mixPoint(a.foot, b.foot, t),
+    toe: mix(a.toe ?? 0, b.toe ?? 0, t),
+    hand2: mixPoint(a.hand2 ?? a.hand, b.hand2 ?? b.hand, t),
+    foot2: mixPoint(a.foot2 ?? a.foot, b.foot2 ?? b.foot, t),
+    toe2: mix(a.toe2 ?? a.toe ?? 0, b.toe2 ?? b.toe ?? 0, t),
+    arm: mix(a.arm ?? 1, b.arm ?? 1, t),
+    elbow: a.elbow ?? 1,
+  }
+}
+
+/** Finds the elbow or knee between two ends. `side` picks which way it bends. */
+function bend(from: Point, to: Point, a: number, b: number, side: 1 | -1): Limb {
+  const dx = to[0] - from[0]
+  const dy = to[1] - from[1]
+  const gap = Math.hypot(dx, dy) || 0.01
+  const d = Math.min(gap, a + b - 0.01)
+  const [ux, uy] = [dx / gap, dy / gap]
+  const along = (a * a - b * b + d * d) / (2 * d)
+  const out = Math.sqrt(Math.max(0, a * a - along * along)) * side
+  return { from, joint: [from[0] + ux * along + uy * out, from[1] + uy * along - ux * out], to: [from[0] + ux * d, from[1] + uy * d] }
+}
+
+const KNEE = 1
+const ELBOW = -1
+
+export function solve(pose: Pose, view: View): Joints {
+  const lean = rad(pose.torso)
+  const up: Point = [Math.sin(lean), -Math.cos(lean)]
+  const shoulder: Point = [pose.hip[0] + up[0] * SIZE.torso, pose.hip[1] + up[1] * SIZE.torso]
+  const head: Point = [shoulder[0] + up[0] * SIZE.neck, shoulder[1] + up[1] * SIZE.neck]
+  const scale = pose.arm ?? 1
+  const elbow = ((pose.elbow ?? 1) * ELBOW) as 1 | -1
+  const arm = (from: Point, to: Point, side: 1 | -1) => bend(from, to, SIZE.upperArm * scale, SIZE.foreArm * scale, side)
+  const leg = (from: Point, to: Point, side: 1 | -1) => bend(from, to, SIZE.thigh, SIZE.shin, side)
+  const toe = (at: Point, deg: number): Point => [at[0] + Math.cos(rad(deg)) * SIZE.foot, at[1] + Math.sin(rad(deg)) * SIZE.foot]
+
+  if (view === 'front') {
+    const flip = (p: Point): Point => [2 * pose.hip[0] - p[0], p[1]]
+    const one = arm([shoulder[0] + SHOULDER_HALF, shoulder[1] + 2], pose.hand, elbow)
+    const legOne = leg([pose.hip[0] + HIP_HALF, pose.hip[1]], pose.foot, KNEE)
+    const mirror = (l: Limb): Limb => ({ from: flip(l.from), joint: flip(l.joint), to: flip(l.to) })
+    const tip: Point = [legOne.to[0] + 4, legOne.to[1] + 5]
+    return { hip: pose.hip, shoulder, head, arms: [one, mirror(one)], legs: [legOne, mirror(legOne)], toes: [tip, flip(tip)] }
+  }
+
+  const arms: [Limb, Limb] = [arm(shoulder, pose.hand, elbow), arm(shoulder, pose.hand2 ?? pose.hand, elbow)]
+  const legs: [Limb, Limb] = [leg(pose.hip, pose.foot, KNEE), leg(pose.hip, pose.foot2 ?? pose.foot, KNEE)]
+  return { hip: pose.hip, shoulder, head, arms, legs, toes: [toe(legs[0].to, pose.toe ?? 0), toe(legs[1].to, pose.toe2 ?? pose.toe ?? 0)] }
+}
+
+/** How far a pose asks a hand or foot to go past what the limb can reach. */
+export function overreach(pose: Pose, view: View): number {
+  const j = solve(pose, view)
+  const gap = (l: Limb, want: Point) => Math.hypot(l.to[0] - want[0], l.to[1] - want[1])
+  const near = [gap(j.arms[0], pose.hand), gap(j.legs[0], pose.foot)]
+  return Math.max(...near, ...(view === 'side' ? [gap(j.arms[1], pose.hand2 ?? pose.hand), gap(j.legs[1], pose.foot2 ?? pose.foot)] : []))
+}

@@ -8,11 +8,13 @@ import { alternatives } from '../domain/program'
 import { warmUp } from '../domain/progression'
 import { recordsIn, volume } from '../domain/stats'
 import type { Effort, Entry, LoggedSet, Workout } from '../domain/types'
+import { FigureThumb } from '../figures/Figure'
 import { PlateGuide } from '../ui/Bar'
 import { clock, kg, longDate, num, plural } from '../ui/format'
 import { go, useNow, useWakeLock } from '../ui/hooks'
 import { NumberField, notify, Sheet } from '../ui/kit'
 import { slotText } from './DayPlan'
+import { Cues, ExerciseArt } from './ExerciseInfo'
 import { prepareSound, startTimer, stopTimer } from './RestTimer'
 
 export function WorkoutScreen({ workout }: { workout: Workout }) {
@@ -102,6 +104,7 @@ function EntryCard({ workout, index, entry, open, onOpen, onDone }: { workout: W
   if (!open) {
     return (
       <button className={`card entry closed ${complete ? 'complete' : ''}`} onClick={onOpen} aria-expanded="false">
+        <FigureThumb id={e.id} />
         <span><b>{e.name}</b><small className="tnum">{slotText(entry.slot)}{done > 0 && `, ${done} done`}</small></span>
         {complete && <Check aria-label="Complete" />}
       </button>
@@ -115,7 +118,8 @@ function EntryCard({ workout, index, entry, open, onOpen, onDone }: { workout: W
         {done === 0 && <button className="icon-button" aria-label={`Swap ${e.name}`} onClick={() => setSwapping(true)}><Repeat size={20} /></button>}
       </div>
       <p className="advice">{entry.advice.reason}</p>
-      <details className="cues"><summary>How to do it</summary><ol>{e.cues.map((c) => <li key={c}>{c}</li>)}</ol></details>
+      <ExerciseArt id={e.id} />
+      <details className="cues"><summary>How to do it</summary><Cues id={e.id} /></details>
       {warm.length > 0 && done === 0 && <p className="muted">Warm up first: {warm.map((w) => `${w.reps} reps at ${kg(w.kg)}`).join(', then ')}.</p>}
       {e.load === 'barbell' && <PlateGuide kg={current.kg} />}
 
@@ -151,15 +155,16 @@ function EntryCard({ workout, index, entry, open, onOpen, onDone }: { workout: W
 }
 
 function SwapSheet({ workout, index, onClose }: { workout: Workout; index: number; onClose: () => void }) {
-  const { profile } = useApp()
+  const { profile, program } = useApp()
+  const inPlan = program.days.some((d) => d.id === workout.programDayId)
   const current = workout.entries[index]!.slot.exerciseId
   const choices = alternatives(current, profile, workout.entries.map((e) => e.slot.exerciseId))
   return (
     <Sheet title={`Swap ${exercise(current).name}`} onClose={onClose}>
-      {choices.length === 0 ? <p>No other exercise trains the same muscles with your equipment.</p> : <p>These train the same muscles. Your plan keeps the swap.</p>}
+      {choices.length === 0 ? <p>No other exercise trains the same muscles with your equipment.</p> : <p>These train the same muscles.{inPlan && ' Your plan keeps the swap.'}</p>}
       <ul className="list">
         {choices.map((c) => (
-          <li key={c.id}><button onClick={async () => { await swapExercise(workout.id, index, c.id); onClose() }}><span><b>{c.name}</b><small>{c.beginnerFriendly ? 'Good for every level' : 'Needs good technique'}</small></span></button></li>
+          <li key={c.id}><button onClick={async () => { await swapExercise(workout.id, index, c.id); onClose() }}><FigureThumb id={c.id} /><span><b>{c.name}</b><small>{c.beginnerFriendly ? 'Good for every level' : 'Needs good technique'}</small></span></button></li>
         ))}
       </ul>
     </Sheet>

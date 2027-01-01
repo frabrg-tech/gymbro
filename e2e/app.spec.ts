@@ -29,6 +29,7 @@ async function setUp(page: Page) {
 
 /** Ticks every set of the open workout with the given amount. */
 async function completeWorkout(page: Page, amount: string, effort: string) {
+  await expect(page.getByRole('group', { name: 'Sets' })).toBeVisible()
   for (;;) {
     const open = page.getByRole('region').filter({ has: page.getByRole('group', { name: 'Sets' }) })
     if (!(await open.count())) break
@@ -219,4 +220,54 @@ test('keeps the rest timer, typed weights and the right day', async ({ page }) =
   await page.clock.fastForward('12:00:00')
   await expect(page.getByText('Today', { exact: true }).first()).toBeVisible()
   await expect(page.getByText('Yesterday')).toHaveCount(0)
+})
+
+test('shows how an exercise moves and what it trains, even before setup ends', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('Date of birth').fill('1995-06-15')
+  await page.getByLabel('Height').fill('178')
+  await page.getByLabel('Weight').fill('75')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('button', { name: 'See my plan' }).click()
+  await page.getByText('Full body A', { exact: true }).click()
+  await page.getByRole('button', { name: /^Goblet squat/ }).click()
+  const info = page.getByRole('dialog', { name: 'Goblet squat' })
+  await expect(info.getByText('Quads (front thigh)')).toBeVisible()
+  await expect(info.getByText('Glutes, Core')).toBeVisible()
+  await info.getByRole('button', { name: 'Pause the Goblet squat drawing' }).click()
+  await expect(info.getByRole('button', { name: 'Play the Goblet squat drawing' })).toBeVisible()
+  // Closing must not submit the setup form around it.
+  await info.getByRole('button', { name: 'Close' }).click()
+  await expect(page.getByText('Step 4 of 4')).toBeVisible()
+})
+
+test('trains only the chosen body parts, then the plan carries on', async ({ page }) => {
+  await setUp(page)
+  await page.getByRole('button', { name: 'Choose what to train' }).click()
+  const sheet = page.getByRole('dialog', { name: 'What do you want to train?' })
+  await sheet.getByRole('checkbox', { name: 'Chest' }).click()
+  await expect(sheet.getByRole('checkbox', { name: 'Full body' })).not.toBeChecked()
+  await sheet.getByRole('checkbox', { name: 'Glutes' }).click()
+  await expect(sheet.getByRole('region', { name: 'Your workout' }).getByText('Machine chest press')).toBeVisible()
+  await expect(sheet.getByText('Barbell hip thrust')).toBeVisible()
+  await expect(sheet.getByText('Seated cable row')).toHaveCount(0)
+  // Looking at an exercise and going back keeps the choice open.
+  await sheet.getByRole('button', { name: /^Machine chest press/ }).click()
+  await expect(page.getByRole('dialog', { name: 'Machine chest press' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'Machine chest press' })).toHaveCount(0)
+  expect(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await sheet.getByRole('button', { name: 'Start chest and glutes' }).click()
+
+  await expect(page.getByRole('heading', { name: 'Chest and glutes', exact: true })).toBeVisible()
+  await completeWorkout(page, '10', 'About right')
+  await page.getByRole('link', { name: 'Done' }).click()
+  await expect(page.getByText('Next up is Full body A.')).toBeVisible()
+
+  await page.clock.setSystemTime(later(1))
+  await page.reload()
+  await page.getByRole('button', { name: 'Choose what to train' }).click()
+  await page.getByRole('checkbox', { name: 'Chest' }).click()
+  await expect(page.getByText('You trained chest yesterday.')).toBeVisible()
 })

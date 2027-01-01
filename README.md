@@ -23,6 +23,7 @@ Installing the app to a home screen and using it offline both need HTTPS, so the
 | --- | --- | --- |
 | Which plan | Two or three days are full body, four are upper/lower, and six are push/pull/legs. Beginners get at most four lifting days. | `src/domain/program.ts` |
 | Which exercises | They match your equipment and level, and leave out joints you want to protect. Short sessions keep the most important lifts. | `src/domain/exercises.ts` |
+| Body-part days | **Choose what to train** builds a one-off workout for the parts you pick. Your plan carries on where it was. | `src/domain/program.ts` |
 | First weight | A cautious share of body weight, adjusted for sex, level and age. | `src/domain/progression.ts` |
 | Next weight | Fill the rep range first, then add weight. Two failed sessions, or three weeks away, lower it by 10%. | `src/domain/progression.ts` |
 | Calories | Mifflin-St Jeor resting calories, plus daily activity and training. It then adjusts by 150 kcal when your weigh-ins disagree. | `src/domain/nutrition.ts` |
@@ -39,6 +40,7 @@ About 80 common foods are built in with typical values. **Search brands** sends 
 
 - `src/domain`: training, nutrition and progress rules. Plain functions with no browser code.
 - `src/data`: storage in IndexedDB, backup and restore, and product search.
+- `src/figures`: the moving exercise drawings and the muscle map. Each exercise is a start and an end pose in `poses.ts`, and `rig.ts` works out the joints.
 - `src/screens` and `src/ui`: React screens and shared parts.
 
 ## Checks

@@ -2,7 +2,7 @@ import { ageOn, DAY_MS, toDay } from './dates'
 import { BAR_KG, exercise, type Exercise } from './exercises'
 import type { Advice, Entry, LoggedSet, Profile, Slot, Workout } from './types'
 
-const UPPER = new Set(['push_h', 'push_v', 'pull_h', 'pull_v', 'side_delt', 'biceps', 'triceps'])
+const UPPER = new Set(['push_h', 'push_v', 'chest_fly', 'pull_h', 'pull_v', 'back_ext', 'side_delt', 'rear_delt', 'biceps', 'triceps'])
 
 function floorKg(e: Exercise): number {
   if (e.load === 'barbell') return BAR_KG

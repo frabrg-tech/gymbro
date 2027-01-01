@@ -112,6 +112,8 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
       className="sheet"
       aria-labelledby={heading}
       onCancel={(e) => {
+        // React also passes on the event of a sheet opened on top of this one.
+        if (e.target !== ref.current) return
         e.preventDefault()
         onClose()
       }}
@@ -120,7 +122,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
       <div className="sheet-body">
         <header>
           <h2 id={heading}>{title}</h2>
-          <button className="icon-button" onClick={onClose} aria-label="Close"><X /></button>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="Close"><X /></button>
         </header>
         {children}
       </div>

@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { ageOn, shiftDay, weekStart } from './dates'
 import { exercise } from './exercises'
 import { calorieCheck, restingKcal, targets, weeklyRate } from './nutrition'
-import { alternatives, buildProgram, estimateMinutes, nextDay } from './program'
+import { alternatives, AREAS, buildChosenDay, buildProgram, estimateMinutes, nextDay, type Area } from './program'
 import { advise, platesPerSide, startingKg, warmUp } from './progression'
 import { goalProgress, oneRepMax, recordsIn, weekStreak, weeklySets } from './stats'
-import type { Effort, Joint, Profile, Slot, WeighIn, Workout } from './types'
+import type { Effort, Joint, Muscle, Profile, Slot, WeighIn, Workout } from './types'
 
 const TODAY = '2027-03-10'
 const NOW = new Date('2027-03-10T18:00:00').getTime()
@@ -61,12 +61,44 @@ describe('program', () => {
     expect(program.why.join(' ')).toContain('You offered 6 days')
   })
 
-  it('rotates through the days and wraps around', () => {
+  it('rotates through the days, wraps around, and ignores workouts outside the plan', () => {
     const program = buildProgram(person(), NOW, TODAY)
-    expect(nextDay(program, null).id).toBe('full-a')
-    expect(nextDay(program, 'full-a').id).toBe('full-b')
-    expect(nextDay(program, 'full-c').id).toBe('full-a')
-    expect(nextDay(program, 'a-day-that-no-longer-exists').id).toBe('full-a')
+    const after = (...ids: string[]) => nextDay(program, ids.map((programDayId, i) => ({ ...session(20 - i, 10, [10]), programDayId }))).id
+    expect(after()).toBe('full-a')
+    expect(after('full-a')).toBe('full-b')
+    expect(after('full-c')).toBe('full-a')
+    expect(after('full-a', 'chosen')).toBe('full-b')
+    expect(after('a-day-that-no-longer-exists')).toBe('full-a')
+  })
+
+  it('builds a safe workout for any body part, for every kind of person', () => {
+    const problems: string[] = []
+    const areas = Object.keys(AREAS) as Area[]
+    for (const area of areas)
+      for (const level of ['beginner', 'intermediate', 'advanced'] as const)
+        for (const setup of ['gym', 'dumbbells', 'bodyweight'] as const)
+          for (const sessionLength of [30, 45, 60] as const)
+            for (const protect of joints) {
+              const p = person({ level, setup, sessionLength, protect })
+              const { slots } = buildChosenDay([area], p, TODAY)
+              const picks = slots.map((s) => exercise(s.exerciseId))
+              const report = (rule: string, ok: boolean) => ok || problems.push(`${rule}: ${area} ${level} ${setup} ${sessionLength} ${protect} -> ${picks.map((e) => e.id)}`)
+              report('enough exercises', picks.length >= 2)
+              report('no repeats', new Set(picks).size === picks.length)
+              report('fits the time', picks.length <= 3 || estimateMinutes(slots) <= sessionLength + 3)
+              report('trains the area', picks.every((e) => e.muscles.some((m) => (AREAS[area].muscles as Muscle[]).includes(m))))
+              report('starts with the area', (AREAS[area].muscles as Muscle[]).includes(picks[0]!.muscles[0]!) || setup === 'bodyweight')
+              report('suits the person', picks.every((e) => e.setups.includes(setup) && !e.stresses.some((j) => protect.includes(j)) && (level !== 'beginner' || e.beginnerFriendly)))
+            }
+    expect(problems.slice(0, 12)).toEqual([])
+  })
+
+  it('shares a short session between the areas chosen', () => {
+    const day = buildChosenDay(['chest', 'glutes'], person({ sessionLength: 30 }), TODAY)
+    expect(day.name).toBe('Chest and glutes')
+    const main = day.slots.map((s) => exercise(s.exerciseId).muscles[0])
+    expect(main).toContain('chest')
+    expect(main).toContain('glutes')
   })
 
   it('uses the equipment people have instead of unloaded stand-ins', () => {

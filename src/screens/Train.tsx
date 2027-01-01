@@ -1,17 +1,20 @@
 import { ChevronRight } from 'lucide-react'
+import { useState } from 'react'
 import { useApp } from '../data/useAppData'
 import { toDay } from '../domain/dates'
 import { nextDay } from '../domain/program'
 import { volume } from '../domain/stats'
 import { num, plural, relativeDay } from '../ui/format'
 import { go, useToday } from '../ui/hooks'
+import { ChooseSheet } from './ChooseSheet'
 import { DayPlan } from './DayPlan'
 import { begin } from './Today'
 
 export function Train() {
   const { program, finished, inProgress } = useApp()
   const today = useToday()
-  const up = nextDay(program, finished.at(-1)?.programDayId ?? null)
+  const [choosing, setChoosing] = useState(false)
+  const up = nextDay(program, finished)
   return (
     <>
       <header className="page">
@@ -25,6 +28,8 @@ export function Train() {
           {!inProgress && <button className={d.id === up.id ? 'primary' : ''} onClick={() => begin(d)}>Start {d.name}</button>}
         </DayPlan>
       ))}
+      {!inProgress && <button onClick={() => setChoosing(true)}>Choose what to train</button>}
+      {choosing && <ChooseSheet onClose={() => setChoosing(false)} onStart={begin} />}
       <p className="muted">Different days, time or equipment? Change them in <a href="#/you">You</a> and the plan is rebuilt.</p>
 
       <h2>History</h2>

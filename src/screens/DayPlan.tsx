@@ -1,14 +1,29 @@
+import { useState } from 'react'
 import { exercise } from '../domain/exercises'
 import { estimateMinutes } from '../domain/program'
 import type { ProgramDay, Slot } from '../domain/types'
+import { FigureThumb } from '../figures/Figure'
+import { ExerciseSheet } from './ExerciseInfo'
 
 export const slotText = (s: Slot) => `${s.sets} × ${s.min}–${s.max}${exercise(s.exerciseId).timed ? ' s' : ''}`
 
 export function SlotList({ slots }: { slots: Slot[] }) {
+  const [shown, setShown] = useState<string | null>(null)
   return (
-    <ul className="slots">
-      {slots.map((s) => <li key={s.exerciseId}><span>{exercise(s.exerciseId).name}</span><span className="tnum muted">{slotText(s)}</span></li>)}
-    </ul>
+    <>
+      <ul className="slots exercises">
+        {slots.map((s) => (
+          <li key={s.exerciseId}>
+            <button type="button" onClick={() => setShown(s.exerciseId)}>
+              <FigureThumb id={s.exerciseId} />
+              <span>{exercise(s.exerciseId).name}</span>
+              <span className="tnum muted">{slotText(s)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {shown && <ExerciseSheet id={shown} onClose={() => setShown(null)} />}
+    </>
   )
 }
 
