@@ -1,0 +1,215 @@
+import { describe, expect, it } from 'vitest'
+import { ageOn, shiftDay, weekStart } from './dates'
+import { exercise } from './exercises'
+import { calorieCheck, restingKcal, targets, weeklyRate } from './nutrition'
+import { alternatives, buildProgram, estimateMinutes, nextDay } from './program'
+import { advise, platesPerSide, startingKg, warmUp } from './progression'
+import { goalProgress, oneRepMax, recordsIn, weekStreak, weeklySets } from './stats'
+import type { Effort, Joint, Profile, Slot, WeighIn, Workout } from './types'
+
+const TODAY = '2027-03-10'
+const NOW = new Date('2027-03-10T18:00:00').getTime()
+const DAY = 86_400_000
+
+const person = (over: Partial<Profile> = {}): Profile => ({
+  name: 'Sam', sex: 'male', birthDate: '1995-06-15', heightCm: 178, level: 'beginner', focus: 'muscle', setup: 'gym',
+  daysPerWeek: 3, sessionLength: 60, activity: 'sitting', protect: [], calorieAdjustment: 0, calorieAdjustedOn: null, ...over,
+})
+
+const press: Slot = { exerciseId: 'dumbbell-bench', sets: 3, min: 8, max: 12, restSec: 120 }
+
+function session(daysAgo: number, kg: number, amounts: number[], effort: Effort | null = null, slot: Slot = press): Workout {
+  const at = NOW - daysAgo * DAY
+  return {
+    id: `w${daysAgo}`, programDayId: 'full-a', name: 'Full body A', startedAt: at, finishedAt: at + 3_600_000,
+    entries: [{ slot, effort, advice: { kind: 'repeat', kg, amount: slot.min, reason: '' }, sets: amounts.map((amount) => ({ kg, amount, done: true })) }],
+  }
+}
+
+describe('program', () => {
+  const joints: Joint[][] = [[], ['knee'], ['shoulder'], ['lower_back'], ['wrist'], ['knee', 'shoulder', 'lower_back', 'wrist']]
+
+  it('gives every kind of person a full, safe plan that fits their time', () => {
+    const problems: string[] = []
+    for (const level of ['beginner', 'intermediate', 'advanced'] as const)
+      for (const focus of ['muscle', 'strength', 'fat_loss', 'health'] as const)
+        for (const setup of ['gym', 'dumbbells', 'bodyweight'] as const)
+          for (const daysPerWeek of [2, 3, 4, 5, 6] as const)
+            for (const sessionLength of [30, 45, 60] as const)
+              for (const protect of joints)
+                for (const birthDate of ['2011-01-01', '1995-01-01', '1960-01-01']) {
+                  const p = person({ level, focus, setup, daysPerWeek, sessionLength, protect, birthDate })
+                  const program = buildProgram(p, NOW, TODAY)
+                  const report = (rule: string, ok: boolean) => ok || problems.push(`${rule}: ${JSON.stringify(p)}`)
+                  report('unique days', new Set(program.days.map((d) => d.id)).size === program.days.length)
+                  for (const { slots } of program.days) {
+                    const picks = slots.map((s) => exercise(s.exerciseId))
+                    report('enough exercises', picks.length >= 3)
+                    report('no repeats in a day', new Set(picks).size === picks.length)
+                    report('fits the time', picks.length === 3 || estimateMinutes(slots) <= sessionLength + 3)
+                    report('equipment', picks.every((e) => e.setups.includes(setup)))
+                    report('protected joints', picks.every((e) => !e.stresses.some((j) => protect.includes(j))))
+                    report('beginner friendly', level !== 'beginner' || picks.every((e) => e.beginnerFriendly))
+                  }
+                }
+    expect(problems.slice(0, 5)).toEqual([])
+  })
+
+  it('caps beginners at four lifting days and says why', () => {
+    const program = buildProgram(person({ daysPerWeek: 6 }), NOW, TODAY)
+    expect(program.days).toHaveLength(4)
+    expect(program.why.join(' ')).toContain('You offered 6 days')
+  })
+
+  it('rotates through the days and wraps around', () => {
+    const program = buildProgram(person(), NOW, TODAY)
+    expect(nextDay(program, null).id).toBe('full-a')
+    expect(nextDay(program, 'full-a').id).toBe('full-b')
+    expect(nextDay(program, 'full-c').id).toBe('full-a')
+    expect(nextDay(program, 'a-day-that-no-longer-exists').id).toBe('full-a')
+  })
+
+  it('offers swaps that respect protected joints', () => {
+    const swaps = alternatives('goblet-squat', person({ protect: ['knee'] }), [])
+    expect(swaps.map((e) => e.id)).toContain('leg-press')
+    expect(swaps.every((e) => !e.stresses.includes('knee'))).toBe(true)
+  })
+})
+
+describe('progression', () => {
+  const next = (history: Workout[], slot = press) => advise(slot, history, person(), 75, NOW)
+
+  it('starts from body weight, sex, level and age', () => {
+    const row = exercise('cable-row')
+    const base = startingKg(row, person(), 80, NOW)
+    expect(base).toBe(25)
+    expect(startingKg(row, person({ sex: 'female' }), 80, NOW)).toBeLessThan(base)
+    expect(startingKg(row, person({ level: 'advanced' }), 80, NOW)).toBeGreaterThan(base)
+    expect(startingKg(row, person({ birthDate: '1955-01-01' }), 80, NOW)).toBeLessThan(base)
+    expect(next([]).kind).toBe('first_time')
+  })
+
+  it('adds a rep while inside the range', () => {
+    expect(next([session(3, 10, [10, 9, 9])])).toMatchObject({ kind: 'add_reps', kg: 10, amount: 10 })
+  })
+
+  it('adds weight and restarts the range when every set is full', () => {
+    expect(next([session(3, 10, [12, 12, 12])])).toMatchObject({ kind: 'add_weight', kg: 12, amount: 8 })
+  })
+
+  it('does not add weight when a set was skipped or done lighter', () => {
+    expect(next([session(3, 10, [12, 12])])).toMatchObject({ kind: 'repeat', kg: 10 })
+  })
+
+  it('listens to how the lift felt', () => {
+    expect(next([session(3, 10, [9, 9, 9], 'easy')])).toMatchObject({ kind: 'add_weight', kg: 12 })
+    expect(next([session(3, 10, [12, 12, 12], 'easy')])).toMatchObject({ kind: 'add_weight', kg: 14 })
+    expect(next([session(3, 10, [12, 12, 12], 'brutal')])).toMatchObject({ kind: 'repeat', kg: 10 })
+  })
+
+  it('repeats after one bad day and backs off after two', () => {
+    expect(next([session(3, 20, [8, 7, 6])])).toMatchObject({ kind: 'repeat', kg: 20 })
+    expect(next([session(3, 20, [8, 7, 6]), session(6, 20, [8, 7, 7])])).toMatchObject({ kind: 'deload', kg: 18 })
+  })
+
+  it('starts lighter after a break', () => {
+    expect(next([session(30, 20, [12, 12, 12])])).toMatchObject({ kind: 'welcome_back', kg: 18, amount: 8 })
+    expect(next([session(90, 20, [12, 12, 12])])).toMatchObject({ kind: 'welcome_back', kg: 16 })
+  })
+
+  it('progresses unloaded exercises by reps or seconds', () => {
+    const plank: Slot = { exerciseId: 'plank', sets: 2, min: 20, max: 60, restSec: 60 }
+    expect(next([session(2, 0, [30, 30], null, plank)], plank)).toMatchObject({ kind: 'add_reps', kg: 0, amount: 35 })
+    const pushUp: Slot = { exerciseId: 'push-up', sets: 3, min: 8, max: 20, restSec: 75 }
+    expect(next([session(2, 0, [5, 5, 4], null, pushUp)], pushUp)).toMatchObject({ kind: 'repeat', kg: 0, amount: 5 })
+  })
+
+  it('loads the bar and warms up sensibly', () => {
+    expect(platesPerSide(20)).toEqual([])
+    expect(platesPerSide(62.5)).toEqual([20, 1.25])
+    expect(platesPerSide(100)).toEqual([25, 15])
+    expect(warmUp(exercise('back-squat'), 60)).toEqual([{ kg: 30, reps: 8 }, { kg: 45, reps: 4 }])
+    expect(warmUp(exercise('dumbbell-curl'), 6)).toEqual([])
+  })
+})
+
+describe('nutrition', () => {
+  const trend = (perWeek: number, start = 80): WeighIn[] => [21, 17, 14, 10, 7, 3, 0].map((ago) => ({ day: shiftDay(TODAY, -ago), kg: start + (perWeek * (21 - ago)) / 7 }))
+
+  it('matches the Mifflin-St Jeor formula', () => {
+    expect(restingKcal(person(), 80, TODAY)).toBe(10 * 80 + 6.25 * 178 - 5 * 31 + 5)
+  })
+
+  it('cuts for fat loss, adds for muscle, and macros add up', () => {
+    const cut = targets(person({ focus: 'fat_loss' }), 80, TODAY)
+    const bulk = targets(person(), 80, TODAY)
+    expect(cut.kcal).toBeLessThan(cut.maintenance)
+    expect(bulk.kcal).toBeGreaterThan(bulk.maintenance)
+    for (const t of [cut, bulk]) expect(Math.abs(t.protein * 4 + t.carbs * 4 + t.fat * 9 - t.kcal)).toBeLessThan(40)
+  })
+
+  it('never cuts calories for minors or people who are underweight', () => {
+    for (const [p, kg] of [[person({ focus: 'fat_loss', birthDate: '2011-01-01' }), 70], [person({ focus: 'fat_loss' }), 55]] as const) {
+      const t = targets(p, kg, TODAY)
+      expect(t.kcal).toBeGreaterThanOrEqual(t.maintenance)
+      expect(calorieCheck(p, trend(1, kg), kg, TODAY)?.delta ?? 0).toBeGreaterThanOrEqual(0)
+    }
+  })
+
+  it('needs enough weigh-ins before it trusts a trend', () => {
+    expect(weeklyRate([{ day: TODAY, kg: 80 }], TODAY)).toBeNull()
+    expect(weeklyRate(trend(-0.5), TODAY)).toBeCloseTo(-0.5)
+  })
+
+  it('corrects calories when the scale disagrees with the plan', () => {
+    const p = person({ focus: 'fat_loss' })
+    expect(calorieCheck(p, trend(-0.5), 80, TODAY)).toBeNull()
+    expect(calorieCheck(p, trend(0), 80, TODAY)?.delta).toBe(-150)
+    expect(calorieCheck(p, trend(-1.5), 80, TODAY)?.delta).toBe(150)
+    expect(calorieCheck({ ...p, calorieAdjustedOn: shiftDay(TODAY, -5) }, trend(0), 80, TODAY)).toBeNull()
+  })
+})
+
+describe('stats', () => {
+  it('estimates one-rep max only where it is reliable', () => {
+    expect(oneRepMax(100, 1)).toBe(100)
+    expect(oneRepMax(60, 10)).toBe(80)
+    expect(oneRepMax(20, 25)).toBeNull()
+  })
+
+  it('finds records against earlier sessions only', () => {
+    const first = session(7, 10, [10, 10, 10])
+    expect(recordsIn(first, [])).toEqual([])
+    expect(recordsIn(session(3, 12, [8, 8, 8]), [first])).toMatchObject([{ before: { kg: 10 }, now: { kg: 12, amount: 8 } }])
+    expect(recordsIn(session(3, 10, [10, 9, 9]), [first])).toEqual([])
+  })
+
+  it('counts helpers as half sets', () => {
+    const sets = weeklySets([session(2, 10, [10, 10, 10])], TODAY)
+    expect(sets.find((s) => s.muscle === 'chest')?.sets).toBe(3)
+    expect(sets.find((s) => s.muscle === 'triceps')?.sets).toBe(1.5)
+  })
+
+  it('keeps a streak alive while the current week is unfinished', () => {
+    const weeks = [1, 7, 8, 14, 15].map((d) => session(d, 10, [10]))
+    expect(weekStreak(weeks, 2, TODAY)).toBe(2)
+  })
+
+  it('measures goals in both directions', () => {
+    const base = { id: 'g', createdAt: NOW - 30 * DAY, by: null }
+    const lose = goalProgress({ ...base, kind: 'body_weight', startKg: 80, targetKg: 75 }, [], [{ day: TODAY, kg: 77.5 }], TODAY)
+    expect(lose).toMatchObject({ ratio: 0.5, reached: false })
+    const lift = goalProgress({ ...base, kind: 'lift', exerciseId: 'dumbbell-bench', startKg: 10, targetKg: 20 }, [session(1, 20, [8, 8, 8])], [], TODAY)
+    expect(lift).toMatchObject({ ratio: 1, reached: true })
+    expect(goalProgress({ ...base, kind: 'sessions', target: 4 }, [session(1, 10, [8])], [], TODAY).ratio).toBe(0.25)
+  })
+})
+
+describe('dates', () => {
+  it('handles birthdays, weeks and daylight saving', () => {
+    expect(ageOn('1995-03-11', TODAY)).toBe(31)
+    expect(ageOn('1995-03-10', TODAY)).toBe(32)
+    expect(weekStart('2027-03-14')).toBe('2027-03-08')
+    expect(shiftDay('2027-03-27', 2)).toBe('2027-03-29')
+  })
+})
