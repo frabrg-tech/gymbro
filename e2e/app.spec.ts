@@ -207,6 +207,21 @@ test('keeps the rest timer, typed weights and the right day', async ({ page }) =
   await weight.blur()
   await expect(weight).toHaveValue('12')
   await expect(page.getByLabel('Set 3 weight in kg')).toHaveValue('12')
+  // The same, but so fast that nothing is saved before the field is left.
+  await weight.evaluate((el: HTMLInputElement) => {
+    const type = (text: string) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, text)
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    el.focus()
+    type('1')
+    type('')
+    el.blur()
+  })
+  // Lets the saves finish, so a wrong one would show.
+  await page.waitForTimeout(400)
+  await page.reload()
+  await expect(weight).toHaveValue('12')
 
   await page.getByRole('button', { name: 'Set 1 done' }).click()
   await page.getByRole('link', { name: /Back to Today/ }).click()

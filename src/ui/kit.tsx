@@ -16,6 +16,8 @@ export function NumberField({ label, value, onChange, suffix, hideLabel = false,
   const id = useId()
   const [draft, setDraft] = useState<string | null>(null)
   const before = useRef(value)
+  /** Whether this edit passed on a number. `value` can lag behind it, because saving takes a moment. */
+  const sent = useRef(false)
   const settled = value === null ? '' : String(Math.round(value * 100) / 100)
   return (
     <div className="field">
@@ -32,20 +34,23 @@ export function NumberField({ label, value, onChange, suffix, hideLabel = false,
           value={draft ?? settled}
           onFocus={(e) => {
             before.current = value
+            sent.current = false
             setDraft(settled)
             e.target.select()
           }}
           onBlur={() => {
             // Deleting digit by digit saves the shorter numbers on the way. If the owner keeps a value
             // even when the field is emptied, go back to the one from before the edit.
-            if (draft?.trim() === '' && value !== null && value !== before.current) onChange(before.current)
+            if (draft?.trim() === '' && value !== null && sent.current) onChange(before.current)
             setDraft(null)
           }}
           onChange={(e) => {
             const text = e.target.value
             setDraft(text)
             const n = Number(text.trim().replace(',', '.'))
-            onChange(text.trim() !== '' && Number.isFinite(n) && n >= 0 && n <= max ? n : null)
+            const valid = text.trim() !== '' && Number.isFinite(n) && n >= 0 && n <= max
+            if (valid) sent.current = true
+            onChange(valid ? n : null)
           }}
         />
         {suffix && <span aria-hidden="true">{suffix}</span>}
