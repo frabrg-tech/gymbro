@@ -260,6 +260,7 @@ th:last-child, td:last-child { text-align: right; }
 @keyframes load { from { translate: 60px 0; opacity: 0; } }
 
 /* Workout */
+.warm-up-art { display: grid; grid-template-columns: 1fr 1.15fr; gap: 14px; align-items: center; }
 .workout { padding-top: 0; padding-bottom: 110px; }
 .bar-top { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; margin: 0 -16px; padding: calc(10px + env(safe-area-inset-top)) 16px 10px 6px; background: var(--bg); border-bottom: 1px solid var(--line); }
 .bar-top > div { flex: 1; min-width: 0; }
@@ -284,7 +285,8 @@ body:has(.tabs):has(.timer) main { padding-bottom: calc(var(--nav) + 104px); }
 body:has(.timer) .toaster { bottom: calc(var(--nav) + 90px); }
 .timer i { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--accent); transition: width 0.25s linear; }
 .timer b { flex: 1; font-size: 1.6rem; font-weight: 800; }
-.timer button { background: none; border-color: currentColor; }
+.timer button { padding-inline: 9px; background: none; border-color: currentColor; }
+.timer span, .timer button { white-space: nowrap; }
 
 /* Food */
 .day-nav { display: flex; align-items: center; gap: 4px; margin-left: -12px; }

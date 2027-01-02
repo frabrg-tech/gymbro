@@ -15,6 +15,8 @@ export interface Pose {
   toe2?: number
   /** Length of the arm as seen from the side: below 1 when it reaches towards the viewer. */
   arm?: number
+  /** The same for the legs. */
+  leg?: number
   /** Set to -1 when the elbow points the other way from usual. */
   elbow?: 1 | -1
   /** Bend of the spine: above 0 is a round back, below 0 is an arched one. */
@@ -37,6 +39,10 @@ export type Load =
   | { kind: 'lever'; from: Point }
   | { kind: 'ankle_pad' }
   | { kind: 'sled' }
+  /** A pad that moves with the back, between two points along it (0 is the hip, 1 the shoulder). */
+  | { kind: 'back_pad'; along: [number, number] }
+  | { kind: 'hip_pad'; from: Point }
+  | { kind: 'knee_pads' }
 
 export interface Figure {
   view?: View
@@ -46,6 +52,10 @@ export interface Figure {
   /** Bench, box, bar and so on, as thick lines: x1, y1, x2, y2, width. */
   scene?: [number, number, number, number, number][]
   noFloor?: true
+  /** Makes the feet go round instead of back and forth. `floor` keeps a foot down while it moves back. */
+  orbit?: { height: number; floor?: true }
+  /** Feet never go lower than this, so one can wait on the ground while the other lifts. */
+  ground?: number
 }
 
 export const SIZE = { torso: 44, upperArm: 24, foreArm: 24, thigh: 34, shin: 34, foot: 11, head: 9, neck: 16 }
@@ -85,10 +95,23 @@ export function between(a: Pose, b: Pose, t: number): Pose {
     foot2: mixPoint(a.foot2 ?? a.foot, b.foot2 ?? b.foot, t),
     toe2: mix(a.toe2 ?? a.toe ?? 0, b.toe2 ?? b.toe ?? 0, t),
     arm: mix(a.arm ?? 1, b.arm ?? 1, t),
+    leg: mix(a.leg ?? 1, b.leg ?? 1, t),
     elbow: a.elbow ?? 1,
     round: mix(a.round ?? 0, b.round ?? 0, t),
     neck: mix(a.neck ?? 0, b.neck ?? 0, t),
   }
+}
+
+/** The position at a moment of the cycle, from 0 to 1. */
+export function poseAt(figure: Figure, phase: number): Pose {
+  const pose = between(figure.start, figure.end, (1 - Math.cos(phase * 2 * Math.PI)) / 2)
+  if (!figure.orbit && !figure.ground) return pose
+  const { height, floor } = figure.orbit ?? { height: 0 }
+  const ground = figure.ground ?? Infinity
+  const turn = Math.sin(phase * 2 * Math.PI) * height
+  const drop = (by: number) => (floor ? Math.min(0, by) : by)
+  const foot2 = pose.foot2 ?? pose.foot
+  return { ...pose, foot: [pose.foot[0], Math.min(ground, pose.foot[1] + drop(turn))], foot2: [foot2[0], Math.min(ground, foot2[1] + drop(-turn))] }
 }
 
 /** Finds the elbow or knee between two ends. `side` picks which way it bends. */
@@ -115,9 +138,10 @@ export function solve(pose: Pose, view: View): Joints {
   const curve = 2 * (pose.round ?? 0)
   const spine: Point = [(pose.hip[0] + shoulder[0]) / 2 + up[1] * curve, (pose.hip[1] + shoulder[1]) / 2 - up[0] * curve]
   const scale = pose.arm ?? 1
+  const thin = pose.leg ?? 1
   const elbow = ((pose.elbow ?? 1) * ELBOW) as 1 | -1
   const arm = (from: Point, to: Point, side: 1 | -1) => bend(from, to, SIZE.upperArm * scale, SIZE.foreArm * scale, side)
-  const leg = (from: Point, to: Point, side: 1 | -1) => bend(from, to, SIZE.thigh, SIZE.shin, side)
+  const leg = (from: Point, to: Point, side: 1 | -1) => bend(from, to, SIZE.thigh * thin, SIZE.shin * thin, side)
   const toe = (at: Point, deg: number): Point => [at[0] + Math.cos(rad(deg)) * SIZE.foot, at[1] + Math.sin(rad(deg)) * SIZE.foot]
 
   if (view === 'front') {

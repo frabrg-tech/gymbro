@@ -3,7 +3,7 @@ import { clock } from '../ui/format'
 import { useNow } from '../ui/hooks'
 
 interface Timer {
-  label: 'Rest' | 'Hold'
+  label: 'Rest' | 'Hold' | 'Warm-up'
   endsAt: number
   totalSec: number
 }

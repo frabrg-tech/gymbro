@@ -1,33 +1,52 @@
 import { Check, Pause, Play, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { exercise } from '../domain/exercises'
-import type { Muscle } from '../domain/types'
+import type { Muscle, WarmUpMachine } from '../domain/types'
+import { WARM_UPS } from '../domain/warmUp'
 import { MISTAKES } from './mistakes'
-import { FIGURES } from './poses'
-import { between, FLOOR_Y, solve, spotOn, wrongPose, type Figure, type Joints, type Limb, type Load, type Point, type Pose, type Spot } from './rig'
+import { FIGURES, WARM_UP_FIGURES } from './poses'
+import { FLOOR_Y, poseAt, solve, spotOn, wrongPose, type Figure, type Joints, type Limb, type Load, type Point, type Pose, type Spot } from './rig'
 
 const CYCLE_MS = 3200
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
+type WarmUpId = `warm-up-${WarmUpMachine}`
+/** What the drawings call a warm-up machine, next to the exercise ids. */
+export const warmUpId = (machine: WarmUpMachine): WarmUpId => `warm-up-${machine}`
+
+interface Subject {
+  name: string
+  figure: Figure | undefined
+  /** First muscle is the main one. A warm-up has none, because it is for the whole body. */
+  muscles: Muscle[]
+}
+
+function subject(id: string): Subject {
+  const machine = (Object.keys(WARM_UP_FIGURES) as WarmUpMachine[]).find((m) => warmUpId(m) === id)
+  if (machine) return { name: WARM_UPS[machine].name, figure: WARM_UP_FIGURES[machine], muscles: [] }
+  const { name, muscles } = exercise(id)
+  return { name, figure: FIGURES[id], muscles }
+}
+
 /** The exercise as a still picture, for lists. */
 export function FigureThumb({ id }: { id: string }) {
-  return <span className="thumb"><Drawing id={id} at={1} /></span>
+  return <span className="thumb"><Drawing id={id} phase={0.5} /></span>
 }
 
 /** The exercise moving between its two positions. */
 export function MovingFigure({ id }: { id: string }) {
   const [playing, setPlaying] = useState(() => !reducedMotion())
-  const [at, setAt] = useState(0)
+  const [phase, setPhase] = useState(0)
 
   useEffect(() => {
     if (!playing) return
     let frame = 0
     let last = performance.now()
-    let phase = 0
+    let at = 0
     const tick = (now: number) => {
-      phase = (phase + (now - last) / CYCLE_MS) % 1
+      at = (at + (now - last) / CYCLE_MS) % 1
       last = now
-      setAt((1 - Math.cos(phase * 2 * Math.PI)) / 2)
+      setPhase(at)
       frame = requestAnimationFrame(tick)
     }
     frame = requestAnimationFrame(tick)
@@ -35,8 +54,8 @@ export function MovingFigure({ id }: { id: string }) {
   }, [playing, id])
 
   return (
-    <button type="button" className="figure" onClick={() => setPlaying(!playing)} aria-label={`${playing ? 'Pause' : 'Play'} the ${exercise(id).name} drawing`}>
-      <Drawing id={id} at={at} />
+    <button type="button" className="figure" onClick={() => setPlaying(!playing)} aria-label={`${playing ? 'Pause' : 'Play'} the ${subject(id).name} drawing`}>
+      <Drawing id={id} phase={phase} />
       <i aria-hidden="true">{playing ? <Pause size={14} /> : <Play size={14} />}</i>
     </button>
   )
@@ -55,15 +74,15 @@ export function MistakePictures({ id }: { id: string }) {
   )
 }
 
-function Drawing({ id, at }: { id: string; at: number }) {
-  const figure = FIGURES[id]
-  return figure ? <Body id={id} figure={figure} pose={between(figure.start, figure.end, at)} /> : null
+function Drawing({ id, phase }: { id: string; phase: number }) {
+  const { figure } = subject(id)
+  return figure ? <Body id={id} figure={figure} pose={poseAt(figure, phase)} /> : null
 }
 
 function Body({ id, figure, pose, spot }: { id: string; figure: Figure; pose: Pose; spot?: Spot }) {
   const view = figure.view ?? 'side'
   const j = solve(pose, view)
-  const [main, ...helpers] = exercise(id).muscles
+  const [main, ...helpers] = subject(id).muscles
   // A mistake drawing marks one place only, so the muscles stay plain.
   const tone = (m: Muscle) => (spot ? null : m === main ? 'main' : helpers.includes(m) ? 'helper' : null)
   const [x, y, w, h] = frameOf(id, figure)
@@ -152,6 +171,7 @@ function FrontBody({ j, tone }: { j: Joints; tone: Tone }) {
         {line(j.shoulder, j.head, 8, 'limb')}
         <circle cx={j.head[0]} cy={j.head[1]} r="9.5" />
       </g>
+      {tone('glutes') && [1, -1].map((s) => <ellipse key={s} className={tone('glutes')!} cx={cx + s * 9} cy={hipY + 1} rx="7" ry="8.5" />)}
       {back && [1, -1].map((s) => <path key={s} className={back} d={`M${cx + s * 2} ${top + 3} L${cx + s * 15} ${top + 5} C${cx + s * 17} ${top + 18} ${cx + s * 10} ${top + 30} ${cx + s * 2} ${top + 36} Z`} />)}
       {j.arms.map((l, i) => (
         <g key={i}>
@@ -180,6 +200,14 @@ function LoadBehind({ load, j }: { load: Load; j: Joints }) {
       const sole: Point = [-dy * 0.45, dx * 0.45]
       return line([foot[0] - dx * 1.3 + sole[0], foot[1] - dy * 1.3 + sole[1]], [foot[0] + dx * 1.9 + sole[0], foot[1] + dy * 1.9 + sole[1]], 6, 'metal')
     }
+    case 'back_pad': {
+      const [dx, dy] = [(j.shoulder[0] - j.hip[0]), (j.shoulder[1] - j.hip[1])]
+      const length = Math.hypot(dx, dy)
+      const behind = (t: number): Point => [j.hip[0] + dx * t + (dy / length) * 13, j.hip[1] + dy * t - (dx / length) * 13]
+      return line(behind(load.along[0]), behind(load.along[1]), 7, 'metal')
+    }
+    case 'hip_pad':
+      return line(load.from, j.arms[0].to, 4, 'scene')
     default:
       return null
   }
@@ -202,6 +230,13 @@ function LoadInHand({ load, j, both }: { load: Load; j: Joints; both: boolean })
     case 'cable':
       if (load.kind === 'cable' && load.to === 'foot') return <circle className="metal-fill" cx={foot[0]} cy={foot[1]} r="5" />
       return line([hands[0]![0], hands[0]![1] - 6], [hands[0]![0], hands[0]![1] + 6], 4, 'metal')
+    case 'hip_pad':
+      return <circle className="metal-fill" cx={hands[0]![0]} cy={hands[0]![1]} r="7" />
+    case 'knee_pads':
+      return j.legs.map((l, i) => {
+        const out = Math.sign(l.joint[0] - j.hip[0]) * 9
+        return <g key={i}>{line([l.joint[0] + out, l.joint[1] - 8], [l.joint[0] + out, l.joint[1] + 8], 6, 'metal')}</g>
+      })
     case 'ankle_pad':
       return <circle className="metal-fill" cx={foot[0]} cy={foot[1]} r="6" />
     default:
@@ -218,7 +253,7 @@ function frameOf(id: string, figure: Figure): [number, number, number, number] {
   const known = frames.get(id)
   if (known) return known
   const mistake = MISTAKES[id]
-  const poses = [...[0, 0.5, 1].map((t) => between(figure.start, figure.end, t)), ...(mistake ? [wrongPose(figure, mistake)] : [])].map((p) => solve(p, figure.view ?? 'side'))
+  const poses = [...[0, 0.25, 0.5, 0.75].map((t) => poseAt(figure, t)), ...(mistake ? [wrongPose(figure, mistake)] : [])].map((p) => solve(p, figure.view ?? 'side'))
   const body = poses.flatMap((j) => [...[j.hip, j.shoulder, j.head].map((p) => ({ p, r: 11 })), ...[...j.arms, ...j.legs].flatMap((l) => [{ p: l.joint, r: 7 }, { p: l.to, r: figure.load?.kind === 'plate' ? figure.load.r : 12 }])])
   const all = [...body, ...(figure.scene ?? []).flatMap(([x1, y1, x2, y2, w]) => [{ p: [x1, y1] as Point, r: w / 2 }, { p: [x2, y2] as Point, r: w / 2 }])]
   const left = Math.min(...all.map(({ p, r }) => p[0] - r)) - 2

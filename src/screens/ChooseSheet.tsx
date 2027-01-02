@@ -22,7 +22,7 @@ export function ChooseSheet({ onClose, onStart }: { onClose: () => void; onStart
       <AreaPicker label="Body parts" hint="Choose one or more, just for this workout. Your plan carries on next time." value={areas} onChange={setAreas} />
       <section className="chosen" aria-label="Your workout">
         <h3>{day.name}, about {estimateMinutes(day.slots)} min</h3>
-        <SlotList slots={day.slots} />
+        <SlotList slots={day.slots} setup={profile.setup} />
       </section>
       {tired.length > 0 && <p className="muted">You trained {tired.map((a) => AREAS[a].label.toLowerCase()).join(' and ')} yesterday. Another day of rest would help, so pick something else if you can.</p>}
       <button className="primary stay" onClick={() => onStart(day)}>Start {day.name.toLowerCase()}</button>

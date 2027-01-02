@@ -1,4 +1,6 @@
 import Dexie, { type Table } from 'dexie'
+import { toDay } from '../domain/dates'
+import { refreshProgram } from '../domain/program'
 import type { FoodEntry, Goal, Profile, Program, UsedFood, WeighIn, Workout } from '../domain/types'
 
 /** One-row tables hold their single record under this key. */
@@ -29,6 +31,10 @@ class GymDb extends Dexie {
       goals: 'id',
     })
     this.version(2).upgrade((tx) => tx.table('profile').toCollection().modify((p, row) => { row.value = upToDate(p) }))
+    this.version(3).upgrade(async (tx) => {
+      const profile = await tx.table<Single<Profile>>('profile').get(ONLY)
+      if (profile) await tx.table<Single<Program>>('program').toCollection().modify((p, row) => { row.value = { ...refreshProgram(p, profile, toDay(Date.now())), key: ONLY } })
+    })
   }
 }
 

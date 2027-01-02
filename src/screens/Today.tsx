@@ -71,7 +71,7 @@ export function Today() {
         <section className="card hero">
           <p>Next workout, about {estimateMinutes(up.slots)} min</p>
           <h2>{up.name}</h2>
-          <SlotList slots={up.slots} />
+          <SlotList slots={up.slots} setup={profile.setup} />
           {stillTired && <p className="muted">You trained these muscles yesterday. Tomorrow is a better day for this one.</p>}
           <button className="primary" onClick={() => begin(up)}>Start workout</button>
           <button onClick={() => setChoosing(true)}>Choose what to train</button>

@@ -7,6 +7,7 @@ import { exercise, loadLabel } from '../domain/exercises'
 import { alternatives } from '../domain/program'
 import { warmUp } from '../domain/progression'
 import { recordsIn, volume } from '../domain/stats'
+import { warmUpText } from '../domain/warmUp'
 import type { Effort, Entry, LoggedSet, Workout } from '../domain/types'
 import { FigureThumb } from '../figures/Figure'
 import { MISTAKES } from '../figures/mistakes'
@@ -16,6 +17,7 @@ import { go, useNow, useWakeLock } from '../ui/hooks'
 import { NumberField, notify, Sheet } from '../ui/kit'
 import { slotMeaning, slotText, weightText } from './DayPlan'
 import { ExerciseArt, HowTo } from './ExerciseInfo'
+import { WarmUpCard } from './WarmUp'
 import { prepareSound, startTimer, stopTimer } from './RestTimer'
 
 export function WorkoutScreen({ workout }: { workout: Workout }) {
@@ -53,6 +55,7 @@ function Live({ workout }: { workout: Workout }) {
         <div><h1>{workout.name}</h1><p className="tnum">{clock(Math.max(0, Math.floor((now - workout.startedAt) / 1000)))}, {done} of {all} sets</p></div>
         <button onClick={() => (done === all ? finish() : setEnding(true))} className={done === all ? 'primary' : ''}>Finish</button>
       </header>
+      {workout.warmUp && <WarmUpCard workout={workout} warmUp={workout.warmUp} started={done > 0} />}
       {workout.entries.map((entry, i) => (
         <EntryCard key={`${i}-${entry.slot.exerciseId}`} workout={workout} index={i} entry={entry} open={i === open} onOpen={() => setOpen(i)} onDone={() => setOpen(workout.entries.findIndex((e, j) => j !== i && !isDone(e)))} />
       ))}
@@ -123,7 +126,7 @@ function EntryCard({ workout, index, entry, open, onOpen, onDone }: { workout: W
       <ExerciseArt id={e.id} />
       {mistake && <p><b>Avoid:</b> {mistake.avoid[0]!.toLowerCase() + mistake.avoid.slice(1)}</p>}
       <details className="cues"><summary>How to do it and what to avoid</summary><HowTo id={e.id} /></details>
-      {warm.length > 0 && done === 0 && <p className="muted">Warm up first: {warm.map((w) => `${w.reps} reps at ${kg(w.kg)}`).join(', then ')}.</p>}
+      {warm.length > 0 && done === 0 && <p className="muted">Start with lighter sets: {warm.map((w) => `${w.reps} reps at ${kg(w.kg)}`).join(', then ')}.</p>}
       {e.load === 'barbell' && <PlateGuide kg={current.kg} />}
 
       <p className="muted numbers-note">{slotMeaning(entry.slot)}</p>
@@ -199,6 +202,7 @@ function Summary({ workout }: { workout: Workout }) {
           <ul className="slots">{records.map((r) => <li key={r.exerciseId}><span>{exercise(r.exerciseId).name}</span><span className="tnum">{setText(r.exerciseId, r.now)}</span></li>)}</ul>
         </section>
       )}
+      {workout.warmUp?.done && <section className="card"><h2>Warm-up</h2><p>{warmUpText(workout.warmUp)}</p></section>}
       {workout.entries.map((e, i) => (
         <section className="card" key={i}>
           <h2>{exercise(e.slot.exerciseId).name}</h2>

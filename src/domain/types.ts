@@ -66,6 +66,8 @@ export interface Program {
   why: string[]
   days: ProgramDay[]
   createdAt: number
+  /** Which set of exercises it was built from. Missing in plans from before this was saved. */
+  revision?: number
 }
 
 export interface LoggedSet {
@@ -93,6 +95,15 @@ export interface Entry {
   effort: Effort | null
 }
 
+export type WarmUpMachine = 'elliptical' | 'bike' | 'treadmill' | 'march'
+
+/** Easy movement before the first exercise. */
+export interface WarmUp {
+  machine: WarmUpMachine
+  minutes: number
+  done: boolean
+}
+
 export interface Workout {
   id: string
   programDayId: string
@@ -100,6 +111,8 @@ export interface Workout {
   startedAt: number
   /** `null` while the workout is in progress. */
   finishedAt: number | null
+  /** Missing in workouts from before the app had warm-ups. */
+  warmUp?: WarmUp
   entries: Entry[]
 }
 
