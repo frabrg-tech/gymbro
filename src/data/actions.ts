@@ -3,6 +3,7 @@ import { exercise } from '../domain/exercises'
 import { buildProgram, prescribe } from '../domain/program'
 import { advise, freshSets } from '../domain/progression'
 import { scale } from '../domain/nutrition'
+import { planWarmUp } from '../domain/warmUp'
 import type { Day, Entry, Food, FoodEntry, Goal, MealSlot, Nutrients, Profile, ProgramDay, Slot, Workout } from '../domain/types'
 import { db, newId, only, ONLY_KEY } from './db'
 
@@ -60,7 +61,7 @@ export async function startWorkout(day: ProgramDay): Promise<Workout> {
     const all = await db.workouts.orderBy('startedAt').toArray()
     const open = all.find((w) => w.finishedAt === null)
     if (open) return open
-    const workout: Workout = { id: newId(), programDayId: day.id, name: day.name, startedAt: Date.now(), finishedAt: null, entries: day.slots.map((s) => entryFor(s, all, profile, bodyKg)) }
+    const workout: Workout = { id: newId(), programDayId: day.id, name: day.name, startedAt: Date.now(), finishedAt: null, warmUp: planWarmUp(profile.setup, all), entries: day.slots.map((s) => entryFor(s, all, profile, bodyKg)) }
     await db.workouts.add(workout)
     return workout
   })

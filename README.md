@@ -28,9 +28,10 @@ Installing the app to a home screen and using it offline both need HTTPS, so use
 | Decision | Rule | Code |
 | --- | --- | --- |
 | Which plan | Two or three days are full body, four are upper/lower, and six are push/pull/legs. Beginners get at most four lifting days. | `src/domain/program.ts` |
-| Which exercises | They match your equipment and level, and leave out joints you want to protect. Short sessions keep the most important lifts. | `src/domain/exercises.ts` |
+| Which exercises | They match your equipment and level, and leave out joints you want to protect. Gym plans use machines, cables and weights. Exercises without equipment are for the other setups. Short sessions keep the most important lifts. | `src/domain/exercises.ts` |
 | Body-part plans | Choose parts in your profile to build the whole week around them. One part gets at most three days. From four days on, different parts take turns so muscles can rest. | `src/domain/program.ts` |
 | Body-part days | **Choose what to train** builds a one-off workout for the parts you pick. Your plan carries on where it was. | `src/domain/program.ts` |
+| Warm-up | Every workout starts with 5 easy minutes on the elliptical, or the bike or treadmill if you prefer. Without a gym, you march on the spot. | `src/domain/warmUp.ts` |
 | First weight | A cautious share of body weight, adjusted for sex, level and age. | `src/domain/progression.ts` |
 | Next weight | Fill the rep range first, then add weight. Two failed sessions, or three weeks away, lower it by 10%. | `src/domain/progression.ts` |
 | Calories | Mifflin-St Jeor resting calories, plus daily activity and training. It then adjusts by 150 kcal when your weigh-ins disagree. | `src/domain/nutrition.ts` |

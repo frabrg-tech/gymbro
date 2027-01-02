@@ -67,7 +67,7 @@ function Review({ draft, kg }: { draft: Draft; kg: number }) {
         <h2>{program.name}</h2>
         <ul className="why">{program.why.map((w) => <li key={w}>{w}</li>)}</ul>
       </section>
-      {program.days.map((d) => <DayPlan key={d.id} day={d} />)}
+      {program.days.map((d) => <DayPlan key={d.id} day={d} setup={draft.setup} />)}
       <section className="card">
         <h2>{num(food.kcal)} kcal a day</h2>
         <p>{food.protein} g protein, {food.carbs} g carbs, {food.fat} g fat.</p>

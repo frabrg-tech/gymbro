@@ -11,7 +11,7 @@ import { DayPlan } from './DayPlan'
 import { begin } from './Today'
 
 export function Train() {
-  const { program, finished, inProgress } = useApp()
+  const { profile, program, finished, inProgress } = useApp()
   const today = useToday()
   const [choosing, setChoosing] = useState(false)
   const up = nextDay(program, finished)
@@ -24,7 +24,7 @@ export function Train() {
       <ul className="why">{program.why.map((w) => <li key={w}>{w}</li>)}</ul>
       {inProgress && <button className="primary" onClick={() => go(`workout/${inProgress.id}`)}>Continue {inProgress.name}</button>}
       {program.days.map((d) => (
-        <DayPlan key={d.id} day={d} open={d.id === up.id}>
+        <DayPlan key={d.id} day={d} setup={profile.setup} open={d.id === up.id}>
           {!inProgress && <button className={d.id === up.id ? 'primary' : ''} onClick={() => begin(d)}>Start {d.name}</button>}
         </DayPlan>
       ))}

@@ -266,7 +266,7 @@ test('trains only the chosen body parts, then the plan carries on', async ({ pag
   await expect(sheet.getByRole('checkbox', { name: 'Full body' })).not.toBeChecked()
   await sheet.getByRole('checkbox', { name: 'Glutes' }).click()
   await expect(sheet.getByRole('region', { name: 'Your workout' }).getByText('Machine chest press')).toBeVisible()
-  await expect(sheet.getByText('Barbell hip thrust')).toBeVisible()
+  await expect(sheet.getByText('Hip thrust machine')).toBeVisible()
   await expect(sheet.getByText('Seated cable row')).toHaveCount(0)
   // Looking at an exercise and going back keeps the choice open.
   await sheet.getByRole('button', { name: /^Machine chest press/ }).click()
@@ -311,8 +311,11 @@ test('builds the whole plan around chosen body parts', async ({ page }) => {
 
 test('keeps everything saved by the first version', async ({ page }) => {
   await setUp(page)
+  await page.getByRole('button', { name: 'Start workout' }).click()
+  await completeWorkout(page, '10', 'About right')
+  await page.getByRole('link', { name: 'Done' }).click()
   await page.goto('/icon.svg')
-  // Rewrites the database as the first version left it: older number, no body parts in the profile.
+  // Rewrites the database as the first version left it: older number, no body parts in the profile, no machines for core and calves.
   await page.evaluate(async () => {
     const done = <T>(r: IDBRequest<T>) => new Promise<T>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
     const now = await done(indexedDB.open('gymbro'))
@@ -329,6 +332,16 @@ test('keeps everything saved by the first version', async ({ page }) => {
         for (const i of t.indexes) store.createIndex(i, i)
         for (const row of t.rows) {
           if (t.name === 'profile') delete row.areas
+          if (t.name === 'program') {
+            delete row.revision
+            const before: Record<string, string> = { 'ab-crunch-machine': 'plank', 'cable-crunch': 'dead-bug', 'knee-raise': 'crunch', 'machine-calf-raise': 'calf-raise' }
+            for (const s of row.days.flatMap((d: { slots: { exerciseId: string }[] }) => d.slots)) s.exerciseId = before[s.exerciseId] ?? s.exerciseId
+          }
+          // History keeps the exercises that were really done, also the ones plans no longer use.
+          if (t.name === 'workouts') {
+            delete row.warmUp
+            row.entries[0].slot.exerciseId = 'calf-raise'
+          }
           store.add(row)
         }
       }
@@ -337,9 +350,16 @@ test('keeps everything saved by the first version', async ({ page }) => {
   })
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Hi, Sam' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Full body A' })).toBeVisible()
+  await expect(page.getByText('Next up is Full body B.')).toBeVisible()
   await page.goto('/#/you')
   await expect(page.getByRole('checkbox', { name: 'Full body' })).toBeChecked()
+  await page.goto('/#/train')
+  await page.locator('summary', { hasText: 'Full body A' }).click()
+  await expect(page.getByRole('button', { name: /^Ab crunch machine/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Calf raise machine/ }).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: /^(Plank|Dead bug|Crunch|Standing calf raise)/ })).toHaveCount(0)
+  await page.getByRole('link', { name: /Full body A/ }).click()
+  await expect(page.getByRole('heading', { name: 'Standing calf raise' })).toBeVisible()
 })
 
 test('shows the kilos to use before the workout, and the same ones in it', async ({ page }) => {
@@ -354,4 +374,34 @@ test('shows the kilos to use before the workout, and the same ones in it', async
   await page.locator('summary', { hasText: 'Full body A' }).click()
   // Every set was past the top of the range, so the plan now lists a heavier weight.
   await expect.poll(async () => Number(await listed())).toBeGreaterThan(Number(first))
+})
+
+test('opens every workout with a short warm-up and remembers the machine', async ({ page }) => {
+  await setUp(page)
+  await page.getByRole('button', { name: /^Warm-up/ }).click()
+  const about = page.getByRole('dialog', { name: 'Warm-up: elliptical' })
+  await expect(about).toBeVisible()
+  expect(await about.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Start workout' }).click()
+  const card = page.getByRole('region', { name: 'Warm-up' })
+  await expect(card.getByRole('radio', { name: 'Elliptical' })).toBeChecked()
+  await card.getByRole('radio', { name: 'Exercise bike' }).click()
+  await expect(card.getByText('the easiest on your knees')).toBeVisible()
+  await card.getByRole('button', { name: 'Start 5 min timer' }).click()
+  await expect(page.getByRole('timer')).toHaveText(/^(5:00|4:5\d)$/)
+  await card.getByRole('button', { name: 'Warm-up done' }).click()
+  await expect(page.getByRole('timer')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Warm-up.*5 min on the bike/ })).toBeVisible()
+  await completeWorkout(page, '10', 'About right')
+  await expect(page.getByText('5 min on the bike')).toBeVisible()
+
+  // It can be skipped: the first ticked set closes it.
+  await page.clock.setSystemTime(later(2))
+  await page.goto('/#/')
+  await page.reload()
+  await page.getByRole('button', { name: 'Start workout' }).click()
+  await expect(card.getByRole('radio', { name: 'Exercise bike' })).toBeChecked()
+  await page.getByRole('button', { name: 'Set 1 done' }).click()
+  await expect(card).toHaveCount(0)
 })

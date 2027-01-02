@@ -1,5 +1,6 @@
 import { ageOn } from './dates'
 import { EXERCISES, exercise, type Exercise, type Pattern } from './exercises'
+import { WARM_UP_MIN } from './warmUp'
 import type { Area, Day, DaysPerWeek, Muscle, Prescription, Profile, Program, ProgramDay, Slot, Workout } from './types'
 
 interface DayTemplate {
@@ -56,8 +57,10 @@ function candidates(pattern: Pattern, p: Profile): Exercise[] {
   return p.level === 'beginner' ? fit : fit.sort((a, b) => Number(a.beginnerFriendly) - Number(b.beginnerFriendly))
 }
 
-/** Unloaded versions of big lifts are for people without equipment or with a joint to protect. */
-const isStopgap = (e: Exercise, p: Profile) => p.setup !== 'bodyweight' && e.load === 'bodyweight' && e.beginnerFriendly && COMPOUND.has(e.pattern)
+const needsNothing = (e: Exercise) => e.setups.includes('bodyweight')
+
+/** Exercises without equipment come last when there is something better: in a gym always, with dumbbells for the big lifts. */
+const isStopgap = (e: Exercise, p: Profile) => needsNothing(e) && (p.setup === 'gym' || (p.setup === 'dumbbells' && COMPOUND.has(e.pattern)))
 
 interface Choice {
   today: Set<string>
@@ -101,7 +104,6 @@ export function prescribe(e: Exercise, p: Profile, today: Day): Prescription {
   return { sets, min: 8, max: 12, restSec: (p.focus === 'fat_loss' ? 90 : 120) + extraRest }
 }
 
-const WARM_UP_MIN = 5
 const SET_SEC = 40
 
 export function estimateMinutes(slots: Prescription[]): number {
@@ -145,7 +147,33 @@ export function buildProgram(p: Profile, now: number, today: Day): Program {
   const trained = new Set(days.flatMap((d) => d.slots.map((s) => exercise(s.exerciseId).muscles[0]!)))
   const missing = AREA_ORDER.filter((a) => p.areas.includes(a) && !AREAS[a].muscles.some((m) => trained.has(m)))
   const noRoom = missing.length ? [`There is no main exercise for ${areaNames(missing).toLowerCase()}, because of the time or equipment you have. Longer sessions or fewer parts can fix that.`] : []
-  return { name: split.name, why: [...split.why, ...noRoom, ...personalNotes(p, today)], days, createdAt: now }
+  return { name: split.name, why: [...split.why, ...noRoom, ...personalNotes(p, today)], days, createdAt: now, revision: REVISION }
+}
+
+/** Raised when saved plans need new exercises. 2: gym plans use machines instead of exercises without equipment. */
+const REVISION = 2
+
+/** Brings a saved plan up to date. Days, order and every other exercise stay as they were, also the swapped ones. */
+export function refreshProgram(program: Program, p: Profile, today: Day): Program {
+  if ((program.revision ?? 1) >= REVISION) return program
+  if (p.setup !== 'gym') return { ...program, revision: REVISION }
+  const old = (s: Slot) => needsNothing(exercise(s.exerciseId))
+  const week = new Map<string, number>()
+  for (const s of program.days.flatMap((d) => d.slots)) if (!old(s)) week.set(s.exerciseId, (week.get(s.exerciseId) ?? 0) + 1)
+  const days = program.days.map((d) => {
+    const taken = new Set(d.slots.filter((s) => !old(s)).map((s) => s.exerciseId))
+    const slots = d.slots.flatMap((s) => {
+      if (!old(s)) return s
+      const { pattern, muscles } = exercise(s.exerciseId)
+      const e = pick(pattern, p, { today: taken, week, only: new Set(muscles) })
+      if (!e) return []
+      taken.add(e.id)
+      week.set(e.id, (week.get(e.id) ?? 0) + 1)
+      return { exerciseId: e.id, ...prescribe(e, p, today) }
+    })
+    return { ...d, slots }
+  })
+  return { ...program, days, revision: REVISION }
 }
 
 function liftingDays(p: Profile): DaysPerWeek {

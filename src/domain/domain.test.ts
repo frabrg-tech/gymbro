@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { ageOn, shiftDay, weekStart } from './dates'
-import { exercise } from './exercises'
+import { exercise, EXERCISES } from './exercises'
 import { calorieCheck, restingKcal, targets, weeklyRate } from './nutrition'
-import { alternatives, AREAS, buildChosenDay, buildProgram, estimateMinutes, nextDay } from './program'
+import { alternatives, AREAS, buildChosenDay, buildProgram, estimateMinutes, nextDay, refreshProgram } from './program'
 import { advise, platesPerSide, startingKg, warmUp } from './progression'
 import { goalProgress, oneRepMax, recordsIn, weekStreak, weeklySets } from './stats'
-import type { Area, Effort, Joint, Profile, Slot, WeighIn, Workout } from './types'
+import { planWarmUp, warmUpChoices } from './warmUp'
+import type { Area, Effort, Joint, Profile, Program, Slot, WeighIn, Workout } from './types'
 
 const TODAY = '2027-03-10'
 const NOW = new Date('2027-03-10T18:00:00').getTime()
@@ -141,7 +142,62 @@ describe('program', () => {
     const ids = (p: Profile) => buildProgram(p, NOW, TODAY).days.flatMap((d) => d.slots.map((s) => s.exerciseId))
     expect(ids(person())).not.toContain('step-up')
     expect(ids(person())).not.toContain('glute-bridge')
-    expect(ids(person({ protect: ['knee'] }))).toContain('step-up')
+    expect(ids(person({ protect: ['knee'] }))).toContain('single-leg-press')
+    expect(ids(person({ protect: ['knee'], setup: 'dumbbells' }))).toContain('step-up')
+  })
+
+  it('keeps exercises without equipment out of the gym, except plank and dead bug', () => {
+    const unloaded = EXERCISES.filter((e) => e.load === 'bodyweight' && e.setups.includes('gym')).map((e) => e.id)
+    expect(unloaded.sort()).toEqual(['dead-bug', 'knee-raise', 'plank', 'pull-up'])
+    for (const level of ['beginner', 'advanced'] as const)
+      for (const daysPerWeek of [2, 3, 4, 5, 6] as const) {
+        const ids = buildProgram(person({ level, daysPerWeek }), NOW, TODAY).days.flatMap((d) => d.slots.map((s) => s.exerciseId))
+        expect(ids).not.toContain('plank')
+        expect(ids).not.toContain('dead-bug')
+      }
+  })
+
+  describe('a plan saved before the machines were added', () => {
+    const slot = (exerciseId: string): Slot => ({ exerciseId, sets: 2, min: 8, max: 20, restSec: 75 })
+    const ids = (p: Program) => p.days.map((d) => d.slots.map((s) => s.exerciseId))
+    const saved: Program = { name: 'Mine', why: [], createdAt: 1, days: [
+      { id: 'full-a', name: 'Full body A', slots: ['leg-press', 'machine-chest-press', 'plank', 'calf-raise'].map(slot) },
+      { id: 'full-b', name: 'Full body B', slots: ['romanian-deadlift', 'dead-bug', 'calf-raise', 'plank'].map(slot) },
+    ] }
+
+    it('gets machines in the same places and keeps everything else', () => {
+      const next = refreshProgram(saved, person(), TODAY)
+      expect(ids(next)).toEqual([
+        ['leg-press', 'machine-chest-press', 'ab-crunch-machine', 'machine-calf-raise'],
+        ['romanian-deadlift', 'cable-crunch', 'machine-calf-raise', 'knee-raise'],
+      ])
+      expect(next.days[0]!.slots[0]).toBe(saved.days[0]!.slots[0])
+      expect(next.days[0]!.slots[3]).toMatchObject({ min: 10, max: 15 })
+      expect(next).toMatchObject({ name: 'Mine', createdAt: 1 })
+    })
+
+    it('is changed only once, so a plank chosen later stays', () => {
+      const next = refreshProgram(saved, person(), TODAY)
+      next.days[0]!.slots[2] = slot('plank')
+      expect(refreshProgram(next, person(), TODAY)).toBe(next)
+      const fresh = buildProgram(person(), NOW, TODAY)
+      expect(refreshProgram(fresh, person(), TODAY)).toBe(fresh)
+    })
+
+    it('stays the same for people without a gym, and respects protected joints', () => {
+      for (const setup of ['dumbbells', 'bodyweight'] as const) expect(ids(refreshProgram(saved, person({ setup }), TODAY))).toEqual(ids(saved))
+      const careful = refreshProgram(saved, person({ protect: ['lower_back', 'shoulder', 'knee', 'wrist'] }), TODAY)
+      expect(ids(careful)).toEqual([['leg-press', 'machine-chest-press', 'plank', 'machine-calf-raise'], ['romanian-deadlift', 'dead-bug', 'machine-calf-raise', 'plank']])
+    })
+  })
+
+  it('starts every workout with a warm-up and remembers the machine', () => {
+    expect(planWarmUp('gym', [])).toEqual({ machine: 'elliptical', minutes: 5, done: false })
+    const used = (machine: 'bike' | 'treadmill', done: boolean): Workout => ({ ...session(1, 10, [10]), warmUp: { machine, minutes: 5, done } })
+    expect(planWarmUp('gym', [used('bike', true), session(0, 10, [10])]).machine).toBe('bike')
+    expect(planWarmUp('gym', [used('bike', true), used('treadmill', false)]).machine).toBe('bike')
+    expect(planWarmUp('bodyweight', [used('bike', true)]).machine).toBe('march')
+    expect(warmUpChoices('dumbbells')).toEqual(['march'])
   })
 
   it('offers swaps that respect protected joints', () => {
