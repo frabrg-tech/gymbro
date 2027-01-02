@@ -104,7 +104,9 @@ test('logs food, undoes a removal and repeats a meal', async ({ page }) => {
   await page.getByRole('button', { name: 'Add food to lunch' }).click()
   await page.getByLabel('Food name or barcode number').fill('chicken bre')
   await page.getByRole('button', { name: /Chicken breast/ }).click()
-  await page.getByLabel('Amount').fill('200')
+  await expect(page.getByLabel('How many breasts?')).toHaveValue('1')
+  await page.getByRole('radio', { name: 'Grams' }).click()
+  await page.getByLabel('How many grams?').fill('200')
   await page.getByRole('button', { name: 'Add food', exact: true }).click()
   const lunch = page.getByRole('region', { name: 'Lunch' })
   await expect(lunch.getByText('200 g, 330 kcal, 62 g protein')).toBeVisible()
@@ -131,15 +133,16 @@ test('searches brands online and copes when the search is down', async ({ page }
   await page.getByRole('button', { name: 'Search brands' }).click()
   await expect(page.getByText('No calories listed')).toHaveCount(0)
   await page.getByRole('button', { name: /Nutella \(ferrero\)/ }).click()
-  await expect(page.getByLabel('Amount')).toHaveValue('15')
+  await page.getByRole('radio', { name: 'Teaspoons' }).click()
+  await page.getByRole('button', { name: 'More' }).click()
   await page.getByRole('button', { name: 'Add food', exact: true }).click()
-  await expect(page.getByText('15 g, 81 kcal')).toBeVisible()
+  await expect(page.getByText('2 teaspoons (10 g), 54 kcal')).toBeVisible()
 
   await page.route('https://world.openfoodfacts.org/**', (r) => r.fulfill({ status: 404, json: {} }))
   await page.getByRole('button', { name: 'Add food to breakfast' }).click()
   await page.getByLabel('Food name or barcode number').fill('12345678')
   await page.getByRole('button', { name: 'Search brands' }).click()
-  await expect(page.getByText('No branded products found.')).toBeVisible()
+  await expect(page.getByText('This product is not in the database')).toBeVisible()
 })
 
 test('corrects calories from weigh-ins, and tracks a goal', async ({ page }) => {
@@ -316,6 +319,13 @@ test('keeps everything saved by the first version', async ({ page }) => {
   await page.getByRole('button', { name: 'Start workout' }).click()
   await completeWorkout(page, '10', 'About right')
   await page.getByRole('link', { name: 'Done' }).click()
+  await page.goto('/#/food')
+  await page.getByRole('button', { name: 'Add food to lunch' }).click()
+  await page.getByLabel('Food name or barcode number').fill('egg, whole')
+  await page.getByRole('button', { name: /^Egg, whole/ }).click()
+  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('button', { name: 'Add food', exact: true }).click()
+  await expect(page.getByText('2 eggs (110 g), 157 kcal')).toBeVisible()
   await page.goto('/icon.svg')
   // Rewrites the database as the first version left it: older number, no body parts in the profile, no machines for core and calves.
   await page.evaluate(async () => {
@@ -334,6 +344,12 @@ test('keeps everything saved by the first version', async ({ page }) => {
         for (const i of t.indexes) store.createIndex(i, i)
         for (const row of t.rows) {
           if (t.name === 'profile') delete row.areas
+          if (t.name === 'foodLog') delete row.amount
+          if (t.name === 'foods') {
+            delete row.units
+            delete row.lastUnit
+            row.portion.label = '1 egg'
+          }
           if (t.name === 'program') {
             delete row.revision
             const before: Record<string, string> = { 'ab-crunch-machine': 'plank', 'cable-crunch': 'dead-bug', 'knee-raise': 'crunch', 'machine-calf-raise': 'calf-raise' }
@@ -353,6 +369,12 @@ test('keeps everything saved by the first version', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Hi, Sam' })).toBeVisible()
   await expect(page.getByText('Next up is Full body B.')).toBeVisible()
+  await page.goto('/#/food')
+  await expect(page.getByText('110 g, 157 kcal')).toBeVisible()
+  await page.getByRole('button', { name: 'Add food to dinner' }).click()
+  await page.getByRole('button', { name: /^Egg, whole/ }).click()
+  await expect(page.getByLabel('How many eggs?')).toHaveValue('2')
+  await page.getByRole('button', { name: 'Close' }).click()
   await page.goto('/#/you')
   await expect(page.getByRole('checkbox', { name: 'Full body' })).toBeChecked()
   await page.goto('/#/train')
