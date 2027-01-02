@@ -124,6 +124,7 @@ main > .primary, form > .primary, .sheet-body > .primary, .hero > .primary, .day
 .list { display: grid; gap: 8px; }
 .list a, .list button { display: flex; width: 100%; justify-content: space-between; align-items: center; text-align: left; gap: 12px; padding: 11px 14px; border: 0; border-radius: 10px; background: var(--surface); text-decoration: none; font-weight: 400; }
 .sheet .list button { background: var(--raised); }
+.sheet .list button:has(> .thumb) { justify-content: flex-start; }
 .list small, .foods small, .entry small, .exercises small { display: block; color: var(--muted); font-size: 0.875rem; font-weight: 400; }
 
 /* Forms */
@@ -301,6 +302,7 @@ main { position: relative; }
 .bar-top p { color: rgb(255 255 255 / 0.85); font-size: 0.925rem; }
 .entry.closed { display: flex; justify-content: flex-start; gap: 14px; text-align: left; border: 0; font-weight: 400; min-height: 64px; }
 .entry.closed > span:nth-child(2) { flex: 1; }
+.entry.skipped { background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
 .entry.complete > svg { color: var(--good); flex: none; }
 .entry .advice { padding-left: 12px; border-left: 3px solid var(--accent); }
 .sets { display: grid; gap: 8px; }
@@ -328,6 +330,7 @@ body:has(.timer) .toaster { bottom: calc(var(--nav) + 90px); }
 .search { display: grid; gap: 10px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chips button { min-height: 40px; font-size: 0.925rem; font-weight: 500; }
+.chips button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .stepper { display: grid; grid-template-columns: 56px minmax(0, 1fr) 56px; align-items: end; gap: 10px; }
 .stepper .field { display: contents; }
 .stepper label { grid-column: 1 / -1; grid-row: 1; }

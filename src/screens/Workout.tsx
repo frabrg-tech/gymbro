@@ -1,20 +1,22 @@
-import { ArrowLeft, Check, Repeat, Trophy } from 'lucide-react'
+import { ArrowLeft, Check, Repeat, SkipForward, Trophy } from 'lucide-react'
 import { useState } from 'react'
-import { deleteWorkout, editWorkout, finishWorkout, swapExercise } from '../data/actions'
+import { deleteWorkout, editWorkout, finishWorkout, replaceExercise } from '../data/actions'
 import { useApp } from '../data/useAppData'
 import { toDay } from '../domain/dates'
-import { exercise, loadLabel } from '../domain/exercises'
-import { alternatives } from '../domain/program'
+import { exercise, loadLabel, type LoadType } from '../domain/exercises'
+import { alternatives, options } from '../domain/program'
 import { warmUp } from '../domain/progression'
+import { searchExercises } from '../domain/search'
 import { recordsIn, volume } from '../domain/stats'
 import { warmUpText } from '../domain/warmUp'
-import type { Effort, Entry, LoggedSet, Workout } from '../domain/types'
+import type { Effort, Entry, LoggedSet, Muscle, Workout } from '../domain/types'
+import { MUSCLE_LABEL } from '../figures/BodyMap'
 import { FigureThumb } from '../figures/Figure'
 import { MISTAKES } from '../figures/mistakes'
 import { PlateGuide } from '../ui/Bar'
 import { clock, kg, longDate, num, plural } from '../ui/format'
 import { go, useNow, useWakeLock } from '../ui/hooks'
-import { NumberField, notify, Sheet } from '../ui/kit'
+import { Choice, NumberField, notify, Sheet } from '../ui/kit'
 import { Scene } from '../ui/Scene'
 import { slotMeaning, slotText, weightText } from './DayPlan'
 import { ExerciseArt, HowTo } from './ExerciseInfo'
@@ -25,7 +27,8 @@ export function WorkoutScreen({ workout }: { workout: Workout }) {
   return workout.finishedAt === null ? <Live workout={workout} /> : <Summary workout={workout} />
 }
 
-const isDone = (e: Entry) => e.sets.every((s) => s.done)
+/** Nothing left to do here today. */
+const isDone = (e: Entry) => !!e.skipped || e.sets.every((s) => s.done)
 
 function Live({ workout }: { workout: Workout }) {
   const now = useNow(1000)
@@ -35,7 +38,8 @@ function Live({ workout }: { workout: Workout }) {
   useWakeLock(true)
 
   const done = workout.entries.flatMap((e) => e.sets).filter((s) => s.done).length
-  const all = workout.entries.flatMap((e) => e.sets).length
+  const all = workout.entries.flatMap((e) => (e.skipped ? e.sets.filter((s) => s.done) : e.sets)).length
+  const complete = done > 0 && done === all
 
   const finish = async () => {
     stopTimer()
@@ -54,13 +58,13 @@ function Live({ workout }: { workout: Workout }) {
       <header className="bar-top">
         <a className="icon-button" href="#/" aria-label="Back to Today. Your workout stays open."><ArrowLeft /></a>
         <div><h1>{workout.name}</h1><p className="tnum">{clock(Math.max(0, Math.floor((now - workout.startedAt) / 1000)))}, {done} of {all} sets</p></div>
-        <button onClick={() => (done === all ? finish() : setEnding(true))} className={done === all ? 'primary' : ''}>Finish</button>
+        <button onClick={() => (complete ? finish() : setEnding(true))} className={complete ? 'primary' : ''}>Finish</button>
       </header>
       {workout.warmUp && <WarmUpCard workout={workout} warmUp={workout.warmUp} started={done > 0} />}
       {workout.entries.map((entry, i) => (
         <EntryCard key={`${i}-${entry.slot.exerciseId}`} workout={workout} index={i} entry={entry} open={i === open} onOpen={() => setOpen(i)} onDone={() => setOpen(workout.entries.findIndex((e, j) => j !== i && !isDone(e)))} />
       ))}
-      {done === all && <button className="primary" onClick={finish}>Finish workout</button>}
+      {complete && <button className="primary" onClick={finish}>Finish workout</button>}
       {ending && (
         <Sheet title={done ? 'Finish now?' : 'No sets logged yet'} onClose={() => setEnding(false)}>
           <p>{done ? `${plural(all - done, 'set')} not ticked. Only ticked sets are saved.` : 'Tick a set when you complete it. If you are not training today, discard this workout.'}</p>
@@ -81,10 +85,10 @@ const EFFORTS: { value: Effort; label: string }[] = [
 ]
 
 function EntryCard({ workout, index, entry, open, onOpen, onDone }: { workout: Workout; index: number; entry: Entry; open: boolean; onOpen: () => void; onDone: () => void }) {
-  const [swapping, setSwapping] = useState(false)
+  const [replacing, setReplacing] = useState(false)
   const e = exercise(entry.slot.exerciseId)
   const done = entry.sets.filter((s) => s.done).length
-  const complete = isDone(entry)
+  const complete = entry.sets.every((s) => s.done)
   const current = entry.sets.find((s) => !s.done) ?? entry.sets.at(-1)!
   const warm = warmUp(e, entry.advice.kg)
   const mistake = MISTAKES[e.id]
@@ -102,27 +106,55 @@ function EntryCard({ workout, index, entry, open, onOpen, onDone }: { workout: W
     prepareSound()
     await change((x) => { x.sets[at]!.done = !wasDone })
     if (wasDone) return
-    const lastOfWorkout = workout.entries.every((x, i) => x.sets.every((s, j) => s.done || (i === index && j === at)))
+    const lastOfWorkout = workout.entries.every((x, i) => (i === index ? x.sets.every((s, j) => s.done || j === at) : isDone(x)))
     if (lastOfWorkout) stopTimer()
     else startTimer('Rest', entry.slot.restSec)
   }
 
+  // By id, because Undo can come after the workout was finished and its entries moved.
+  const unskip = () => editWorkout(workout.id, (w) => { for (const x of w.entries) if (x.slot.exerciseId === e.id) delete x.skipped })
+  const skip = async () => {
+    await change((x) => { x.skipped = true })
+    if (workout.entries.every((x, i) => i === index || isDone(x))) stopTimer()
+    onDone()
+    notify(`${e.name} skipped`, unskip)
+  }
+  const replaceButton = done === 0 && <button onClick={() => setReplacing(true)} aria-label={`Replace ${e.name}`}><Repeat size={18} aria-hidden="true" /> Replace</button>
+  const sheet = replacing && <ReplaceSheet workout={workout} index={index} onClose={() => setReplacing(false)} />
+
   if (!open) {
     return (
-      <button className={`card entry closed ${complete ? 'complete' : ''}`} onClick={onOpen} aria-expanded="false">
+      <button className={`card entry closed ${complete ? 'complete' : ''} ${entry.skipped ? 'skipped' : ''}`} onClick={onOpen} aria-expanded="false">
         <FigureThumb id={e.id} />
-        <span><b>{e.name}</b><small className="tnum">{[slotText(entry.slot), weightText(entry.slot, entry.advice.kg)].filter(Boolean).join(', ')}{done > 0 && `, ${done} done`}</small></span>
+        <span><b>{e.name}</b><small className="tnum">{[entry.skipped ? 'Skipped today' : slotText(entry.slot), !entry.skipped && weightText(entry.slot, entry.advice.kg), done > 0 && `${done} done`].filter(Boolean).join(', ')}</small></span>
         {complete && <Check aria-label="Complete" />}
       </button>
     )
   }
 
+  if (entry.skipped) {
+    return (
+      <section className="card entry" aria-label={e.name}>
+        <h2>{e.name}</h2>
+        <p>{done > 0 ? `You skipped the rest. The ${plural(done, 'set')} you did still count.` : 'Skipped for this workout only.'}</p>
+        <div className="actions">
+          {replaceButton}
+          <button onClick={unskip}>Do it after all</button>
+        </div>
+        {sheet}
+      </section>
+    )
+  }
+
   return (
     <section className="card entry" aria-label={e.name}>
-      <div className="split">
-        <h2>{e.name}</h2>
-        {done === 0 && <button className="icon-button" aria-label={`Swap ${e.name}`} onClick={() => setSwapping(true)}><Repeat size={20} /></button>}
-      </div>
+      <h2>{e.name}</h2>
+      {!complete && (
+        <div className="actions">
+          {replaceButton}
+          <button onClick={skip} aria-label={`Skip ${done > 0 ? 'the rest of ' : ''}${e.name}`}><SkipForward size={18} aria-hidden="true" /> {done > 0 ? 'Skip the rest' : 'Skip'}</button>
+        </div>
+      )}
       <p className="advice">{entry.advice.reason}</p>
       <ExerciseArt id={e.id} />
       {mistake && <p><b>Avoid:</b> {mistake.avoid[0]!.toLowerCase() + mistake.avoid.slice(1)}</p>}
@@ -157,24 +189,56 @@ function EntryCard({ workout, index, entry, open, onOpen, onDone }: { workout: W
           </div>
         </fieldset>
       )}
-      {swapping && <SwapSheet workout={workout} index={index} onClose={() => setSwapping(false)} />}
+      {sheet}
     </section>
   )
 }
 
-function SwapSheet({ workout, index, onClose }: { workout: Workout; index: number; onClose: () => void }) {
+const PARTS = ['Calves', 'Thighs', 'Glutes', 'Abs', 'Chest', 'Back', 'Shoulders', 'Arms']
+const EQUIPMENT: Record<LoadType, string> = { machine: 'Machine', dumbbells: 'Dumbbells', barbell: 'Barbell', bodyweight: 'No weights needed' }
+
+const muscleNames = (muscles: Muscle[]) => muscles.map((m) => MUSCLE_LABEL[m].toLowerCase()).join(', ')
+
+function ReplaceSheet({ workout, index, onClose }: { workout: Workout; index: number; onClose: () => void }) {
   const { profile, program } = useApp()
-  const inPlan = program.days.some((d) => d.id === workout.programDayId)
-  const current = workout.entries[index]!.slot.exerciseId
-  const choices = alternatives(current, profile, workout.entries.map((e) => e.slot.exerciseId))
+  const [query, setQuery] = useState('')
+  const [keep, setKeep] = useState<'today' | 'always'>('today')
+  const entry = workout.entries[index]!
+  const current = exercise(entry.slot.exerciseId)
+  const planned = entry.plannedId ?? current.id
+  const planDay = program.days.find((d) => d.id === workout.programDayId)?.slots.map((s) => s.exerciseId) ?? []
+  const taken = [...workout.entries.map((e) => e.slot.exerciseId), ...planDay.filter((id) => id !== planned)]
+
+  const typed = query.trim() !== ''
+  const { muscles, found } = typed ? searchExercises(query, options(profile, taken)) : { muscles: [current.muscles[0]!], found: alternatives(current.id, profile, taken) }
+  const heading = !found.length ? null : muscles.length ? `Exercises for ${muscleNames(muscles)}` : 'Exercises with that name'
+
+  const replace = async (id: string) => {
+    await replaceExercise(workout.id, index, id, keep === 'always')
+    onClose()
+    notify(keep === 'always' ? 'Replaced, also in your plan' : 'Replaced for today')
+  }
+
   return (
-    <Sheet title={`Swap ${exercise(current).name}`} onClose={onClose}>
-      {choices.length === 0 ? <p>No other exercise trains the same muscles with your equipment.</p> : <p>These train the same muscles.{inPlan && ' Your plan keeps the swap.'}</p>}
-      <ul className="list">
-        {choices.map((c) => (
-          <li key={c.id}><button onClick={async () => { await swapExercise(workout.id, index, c.id); onClose() }}><FigureThumb id={c.id} /><span><b>{c.name}</b><small>{c.beginnerFriendly ? 'Good for every level' : 'Needs good technique'}</small></span></button></li>
-        ))}
-      </ul>
+    <Sheet title={`Replace ${current.name}`} onClose={onClose}>
+      <div className="search">
+        <div className="field">
+          <label htmlFor="replace-search">Which part of your body?</label>
+          <input id="replace-search" type="search" autoComplete="off" enterKeyHint="search" placeholder="For example: calves" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+        </div>
+        <div className="chips">{PARTS.map((p) => <button key={p} aria-pressed={query === p} onClick={() => setQuery(query === p ? '' : p)}>{p}</button>)}</div>
+      </div>
+      {planDay.includes(planned) && (
+        <Choice label="For how long?" options={[{ value: 'today', label: 'Just today' }, { value: 'always', label: 'From now on' }]} value={keep} onChange={setKeep} />
+      )}
+      <section className="chosen" aria-label="Replacements">
+        {heading ? <h3>{heading}</h3> : <p role="status">{typed ? `Nothing found for "${query.trim()}". Try a part of your body, such as calves, back or arms.` : 'No other exercise trains the same muscle with your equipment. Try another part of your body.'}</p>}
+        <ul className="list">
+          {found.map((c) => (
+            <li key={c.id}><button onClick={() => replace(c.id)}><FigureThumb id={c.id} /><span><b>{c.name}</b><small>{EQUIPMENT[c.load]}{!c.beginnerFriendly && ', needs good technique'}</small></span></button></li>
+          ))}
+        </ul>
+      </section>
     </Sheet>
   )
 }

@@ -93,6 +93,10 @@ export interface Entry {
   advice: Advice
   sets: LoggedSet[]
   effort: Effort | null
+  /** Left out today. Sets that were already ticked still count. */
+  skipped?: true
+  /** What the plan has here, when it was replaced for this workout only. */
+  plannedId?: string
 }
 
 export type WarmUpMachine = 'elliptical' | 'bike' | 'treadmill' | 'march'

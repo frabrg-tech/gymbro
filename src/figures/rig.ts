@@ -38,7 +38,8 @@ export type Load =
   | { kind: 'cable'; from: Point; to?: 'foot' }
   | { kind: 'lever'; from: Point }
   | { kind: 'ankle_pad' }
-  | { kind: 'sled' }
+  /** With `toes`, only the front of the foot is on the plate, and the plate keeps its angle while the heel moves. */
+  | { kind: 'sled'; toes?: true }
   /** A pad that moves with the back, between two points along it (0 is the hip, 1 the shoulder). */
   | { kind: 'back_pad'; along: [number, number] }
   | { kind: 'hip_pad'; from: Point }

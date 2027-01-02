@@ -169,7 +169,7 @@ describe('program', () => {
       const next = refreshProgram(saved, person(), TODAY)
       expect(ids(next)).toEqual([
         ['leg-press', 'machine-chest-press', 'ab-crunch-machine', 'machine-calf-raise'],
-        ['romanian-deadlift', 'cable-crunch', 'machine-calf-raise', 'knee-raise'],
+        ['romanian-deadlift', 'cable-crunch', 'leg-press-calf-raise', 'knee-raise'],
       ])
       expect(next.days[0]!.slots[0]).toBe(saved.days[0]!.slots[0])
       expect(next.days[0]!.slots[3]).toMatchObject({ min: 10, max: 15 })
@@ -187,7 +187,7 @@ describe('program', () => {
     it('stays the same for people without a gym, and respects protected joints', () => {
       for (const setup of ['dumbbells', 'bodyweight'] as const) expect(ids(refreshProgram(saved, person({ setup }), TODAY))).toEqual(ids(saved))
       const careful = refreshProgram(saved, person({ protect: ['lower_back', 'shoulder', 'knee', 'wrist'] }), TODAY)
-      expect(ids(careful)).toEqual([['leg-press', 'machine-chest-press', 'plank', 'machine-calf-raise'], ['romanian-deadlift', 'dead-bug', 'machine-calf-raise', 'plank']])
+      expect(ids(careful)).toEqual([['leg-press', 'machine-chest-press', 'plank', 'machine-calf-raise'], ['romanian-deadlift', 'dead-bug', 'leg-press-calf-raise', 'plank']])
     })
   })
 
@@ -204,6 +204,13 @@ describe('program', () => {
     const swaps = alternatives('goblet-squat', person({ protect: ['knee'] }), [])
     expect(swaps.map((e) => e.id)).toContain('leg-press')
     expect(swaps.every((e) => !e.stresses.includes('knee'))).toBe(true)
+  })
+
+  it('has another gym exercise for every one it can plan, and puts those without a machine last', () => {
+    const gym = EXERCISES.filter((e) => e.setups.includes('gym'))
+    const few = gym.filter((e) => alternatives(e.id, person(), []).filter((x) => x.setups.includes('gym')).length < 2)
+    expect(few.map((e) => e.id)).toEqual([])
+    expect(alternatives('machine-calf-raise', person(), []).map((e) => e.id)).toEqual(['leg-press-calf-raise', 'seated-calf-raise', 'dumbbell-calf-raise', 'calf-raise'])
   })
 })
 
