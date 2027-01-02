@@ -178,6 +178,8 @@ test('backs up, erases and restores everything', async ({ page }) => {
 
   await page.getByRole('button', { name: 'Erase everything' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Erase everything' }).click()
+  // Leaving the page before this would cancel the erase.
+  await expect(page.getByText('Everything was erased')).toBeVisible()
   await setUp(page)
   await page.goto('/#/you')
   await page.getByLabel('First name').fill('Someone else')
