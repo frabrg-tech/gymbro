@@ -42,7 +42,11 @@ The numbers are general guidance, not medical advice.
 
 ## Food data
 
-About 80 common foods are built in with typical values. **Search brands** sends the text you typed to [Open Food Facts](https://world.openfoodfacts.org), a free public database. Nothing else leaves your device.
+Almost 90 common foods are built in with typical values. **Search brands** sends the text you typed to [Open Food Facts](https://world.openfoodfacts.org), a free public database, and **Scan a barcode** sends the number it read. Nothing else leaves your device, and the camera picture never does.
+
+Foods can be counted in pieces, spoons or grams. The weight of one piece comes from the label when the database has it. Otherwise the app uses a typical weight, and you can enter how many are in the pack to get the real one. The rules are in `src/domain/units.ts`.
+
+Scanning uses [zxing-wasm](https://github.com/Sec-ant/zxing-wasm), because Safari on iPhone has no barcode reader. It is downloaded from the app's own address the first time someone scans.
 
 ## Code layout
 
