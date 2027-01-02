@@ -27,6 +27,30 @@ async function setUp(page: Page) {
   await expect(page.getByRole('heading', { name: 'Hi, Sam' })).toBeVisible()
 }
 
+/** The screen shows a change a moment before it is stored, and leaving the page in between cancels it. */
+async function saved(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((ok, no) => {
+        const open = indexedDB.open('gymbro')
+        open.onerror = () => no(open.error)
+        open.onsuccess = () => {
+          const db = open.result
+          // A new read has to wait for every write that started before it.
+          const read = db.transaction([...db.objectStoreNames])
+          read.oncomplete = () => { db.close(); ok() }
+          read.onabort = () => no(read.error)
+          read.objectStore(db.objectStoreNames[0]!).count()
+        }
+      }),
+  )
+}
+
+async function reload(page: Page) {
+  await saved(page)
+  await page.reload()
+}
+
 /** Ticks every set of the open workout with the given amount. */
 async function completeWorkout(page: Page, amount: string, effort: string) {
   await expect(page.getByRole('group', { name: 'Sets' })).toBeVisible()
@@ -44,6 +68,7 @@ async function completeWorkout(page: Page, amount: string, effort: string) {
     await expect(page.getByRole('region', { name: name!, exact: true })).toHaveCount(0)
   }
   await page.getByRole('button', { name: 'Finish workout' }).click()
+  await expect(page.getByRole('heading', { name: 'Mission passed' })).toBeVisible()
 }
 
 test('explains what is missing before it builds a plan', async ({ page }) => {
@@ -64,7 +89,7 @@ test('trains, survives a reload, and adds weight next time', async ({ page }) =>
   await squat.getByRole('button', { name: 'Set 1 done' }).click()
   await expect(page.getByRole('timer')).toBeVisible()
 
-  await page.reload()
+  await reload(page)
   await expect(page.getByRole('region', { name: 'Goblet squat' }).getByRole('button', { name: 'Set 1 done' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('timer')).toBeVisible()
   // Unticking and ticking again must not lose the set.
@@ -75,7 +100,7 @@ test('trains, survives a reload, and adds weight next time', async ({ page }) =>
   await expect(page.getByRole('img', { name: '1 of 3 workouts done this week' })).toBeVisible()
 
   await page.clock.setSystemTime(later(2))
-  await page.reload()
+  await reload(page)
   await expect(page.getByRole('heading', { name: 'Full body B' })).toBeVisible()
   await page.goto('/#/train')
   await page.getByText('Full body A', { exact: true }).first().click()
@@ -136,9 +161,8 @@ test('skips an exercise, or the rest of one, without losing what was done', asyn
   await page.getByRole('button', { name: /^Goblet squat/ }).click()
   await page.getByRole('button', { name: 'Skip Goblet squat' }).click()
   const skipped = page.getByRole('button', { name: /^Goblet squat.*Skipped today/ })
-  // It shows once it is saved. Reloading before that would cancel the save.
   await expect(skipped).toBeVisible()
-  await page.reload()
+  await reload(page)
   await expect(skipped).toBeVisible()
 
   await page.getByRole('button', { name: 'Set 1 done' }).click()
@@ -187,7 +211,7 @@ test('logs food, undoes a removal and repeats a meal', async ({ page }) => {
   await expect(lunch.getByText('200 g, 330 kcal')).toBeVisible()
 
   await page.clock.setSystemTime(later(1))
-  await page.reload()
+  await reload(page)
   await page.getByRole('button', { name: 'Same as the day before' }).click()
   await expect(lunch.getByText('200 g, 330 kcal')).toBeVisible()
 })
@@ -226,7 +250,7 @@ test('corrects calories from weigh-ins, and tracks a goal', async ({ page }) => 
 
   for (const day of [5, 10, 15]) {
     await page.clock.setSystemTime(later(day))
-    await page.reload()
+    await reload(page)
     await page.getByRole('button', { name: 'Log weight' }).click()
     await page.getByLabel('Weight', { exact: true }).fill('75.5')
     await page.getByRole('button', { name: 'Save weight' }).click()
@@ -265,9 +289,9 @@ test('backs up, erases and restores everything', async ({ page }) => {
 test('works offline after the first visit', async ({ page, context }) => {
   await setUp(page)
   await page.evaluate(() => navigator.serviceWorker.ready)
-  await page.reload()
+  await reload(page)
   await context.setOffline(true)
-  await page.reload()
+  await reload(page)
   await expect(page.getByRole('heading', { name: 'Hi, Sam' })).toBeVisible()
 })
 
@@ -295,7 +319,7 @@ test('keeps the rest timer, typed weights and the right day', async ({ page }) =
   })
   // Lets the saves finish, so a wrong one would show.
   await page.waitForTimeout(400)
-  await page.reload()
+  await reload(page)
   await expect(weight).toHaveValue('12')
 
   await page.getByRole('button', { name: 'Set 1 done' }).click()
@@ -357,7 +381,7 @@ test('trains only the chosen body parts, then the plan carries on', async ({ pag
   await expect(page.getByText('Next up is Full body A.')).toBeVisible()
 
   await page.clock.setSystemTime(later(1))
-  await page.reload()
+  await reload(page)
   await page.getByRole('button', { name: 'Choose what to train' }).click()
   await page.getByRole('checkbox', { name: 'Chest' }).click()
   await expect(page.getByText('You trained chest yesterday.')).toBeVisible()
@@ -396,6 +420,7 @@ test('keeps everything saved by the first version', async ({ page }) => {
   await page.getByRole('button', { name: 'More' }).click()
   await page.getByRole('button', { name: 'Add food', exact: true }).click()
   await expect(page.getByText('2 eggs (110 g), 157 kcal')).toBeVisible()
+  await saved(page)
   await page.goto('/icon.svg')
   // Rewrites the database as the first version left it: older number, no body parts in the profile, no machines for core and calves.
   await page.evaluate(async () => {
@@ -493,7 +518,7 @@ test('opens every workout with a short warm-up and remembers the machine', async
   // It can be skipped: the first ticked set closes it.
   await page.clock.setSystemTime(later(2))
   await page.goto('/#/')
-  await page.reload()
+  await reload(page)
   await page.getByRole('button', { name: 'Start workout' }).click()
   await expect(card.getByRole('radio', { name: 'Exercise bike' })).toBeChecked()
   await page.getByRole('button', { name: 'Set 1 done' }).click()
