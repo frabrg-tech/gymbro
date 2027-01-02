@@ -24,19 +24,3 @@ export function PlateGuide({ kg }: { kg: number }) {
     </figure>
   )
 }
-
-const WEEK = ['var(--plate-red)', 'var(--plate-blue)', 'var(--plate-yellow)', 'var(--plate-green)', 'var(--plate-white)', 'var(--plate-steel)']
-
-/** One plate per finished workout this week. */
-export function WeekBar({ done, target }: { done: number; target: number }) {
-  const count = Math.max(done, target)
-  return (
-    <div className="bar week" role="img" aria-label={`${done} of ${target} workouts done this week`}>
-      <div className="sleeve">
-        {Array.from({ length: count }, (_, i) => (
-          <i key={i} className={i < done ? 'on' : undefined} style={{ height: `${100 - Math.min(i, 5) * 9}%`, ...(i < done && { background: WEEK[i % WEEK.length] }) }} />
-        ))}
-      </div>
-    </div>
-  )
-}

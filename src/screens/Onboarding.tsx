@@ -5,6 +5,7 @@ import { toDay } from '../domain/dates'
 import { targets } from '../domain/nutrition'
 import { buildProgram } from '../domain/program'
 import { NumberField } from '../ui/kit'
+import { Scene } from '../ui/Scene'
 import { num } from '../ui/format'
 import { DayPlan } from './DayPlan'
 import { AimFields, BodyFields, checkBody, ScheduleFields, toProfile, type Draft, type Problems } from './ProfileFields'
@@ -35,6 +36,7 @@ export function Onboarding() {
 
   return (
     <main className="onboarding">
+      {step === 0 && <div className="cover"><Scene name="today" /><p className="wordmark">Gym<br />Bro</p></div>}
       <form onSubmit={next} noValidate>
         <header>
           {step > 0 && <button type="button" className="icon-button" aria-label="Back" onClick={() => setStep(step - 1)}><ArrowLeft /></button>}
