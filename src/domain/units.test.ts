@@ -11,7 +11,13 @@ describe('unitsFor', () => {
     expect(short({ name: 'Digestive', categories: ['en:biscuits'], servingSize: '2 biscuits (29,6 g)', servingGrams: 29.6, packGrams: 400 })).toEqual(['biscuit 14.8 label', 'whole pack 400 label'])
     expect(short({ name: 'Pan bauletto', servingSize: '30 g (1 fetta)', packGrams: 400 })[0]).toBe('slice 30 label')
     expect(short({ name: 'Fette biscottate', servingSize: '4 fette biscottate = 36 g' })[0]).toBe('rusk 9 label')
+    expect(short({ name: 'Galettes au beurre', servingSize: '6.5 g (1 galette)' })[0]).toBe('biscuit 6.5 label')
     expect(short({ name: 'Uova fresche', quantity: '6 uova', packGrams: 330 })[0]).toBe('egg 55 label')
+  })
+
+  it('takes a small portion for one piece, without changing the usual weight for others', () => {
+    expect(short({ name: 'Nutella Biscuits', servingSize: '1 portion (13.8 g)', servingGrams: 13.8 })).toEqual(['biscuit 13.8 typical'])
+    expect(short({ name: 'Frollini', servingSize: '30 g' })).toEqual(['biscuit 8 typical'])
   })
 
   it('does not take the grams for a number of pieces', () => {

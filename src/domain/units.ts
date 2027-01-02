@@ -3,6 +3,7 @@ import type { Food, Unit, UsedFood } from './types'
 /** The unit id for plain grams. Every food can be entered this way. */
 export const GRAMS = 'g'
 const WHOLE_PACK = 'whole pack'
+const EATEN_WHOLE = ['biscuit', 'bar', 'croissant', 'wrap', 'roll']
 const SPOONS = ['tablespoon', 'teaspoon']
 
 export const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '')
@@ -54,9 +55,9 @@ const WORDS: [words: string, one: string][] = [
   ['tablespoons?|tbsp|cucchiai(?:o)?|cucharadas?|cuilleres? a soupe|essloffel', 'tablespoon'],
   ['teaspoons?|tsp|cucchiaini?o?|cucharaditas?|cuilleres? a cafe|teeloffel', 'teaspoon'],
   ['rusks?|fett[ae] biscottat[ae]|biscottes?|zwieback', 'rusk'],
-  ['rice cakes?|corn cakes?|gallett[ae]|galettes?|reiswaffeln?', 'rice cake'],
+  ['rice cakes?|corn cakes?|gallett[ae]|galettes? de (?:riz|mais)|reiswaffeln?', 'rice cake'],
   ['crackers?', 'cracker'],
-  ['biscuits?|cookies?|biscott[oi]|galletas?|kekse?', 'biscuit'],
+  ['biscuits?|cookies?|biscott[oi]|galletas?|galettes?|kekse?', 'biscuit'],
   ['slices?|fett[ae]|fettin[ae]|tranches?|rebanadas?|lonchas?|scheiben?', 'slice'],
   ['squares?|quadratin[oi]|quadrett[oi]|carres?|stucke?', 'square'],
   ['bars?|barrett[ae]|barres?|barritas?|riegel', 'bar'],
@@ -177,9 +178,12 @@ export function unitsFor({ name, categories = [], servingSize = '', servingGrams
     const isSpoon = SPOONS.includes(u.one)
     // The label already said what one piece is, so a second kind of piece would only confuse.
     if (!isSpoon && units.length > 0) continue
-    add(!isSpoon && found?.container && multi ? { ...u, grams: multi.grams, from: 'label' } : !isSpoon && found?.container && packGrams && packGrams <= u.grams * 1.7 ? { ...u, grams: packGrams, from: 'label' } : u)
+    add(!isSpoon && found?.container && multi ? { ...u, grams: multi.grams, from: 'label' } : !isSpoon && found?.container && packGrams && packGrams <= u.grams * 1.7 ? { ...u, grams: packGrams, from: 'label' } : { ...u })
   }
   const counted = units.length > 0
+  // "1 portion (13.8 g)" of something eaten whole is nearly always one piece.
+  const first = units[0]
+  if (first?.from === 'typical' && EATEN_WHOLE.includes(first.one) && grams && grams > first.grams * 0.6 && grams < first.grams * 1.8) first.grams = grams
   if (!counted && grams) add({ one: 'serving', grams, from: 'label' })
   if (multi && multi.times > 1 && !found?.container) add({ one: 'packet', grams: multi.grams, from: 'label' })
   if (packGrams && !units.some((u) => u.grams === packGrams)) add({ one: WHOLE_PACK, grams: packGrams, from: 'label' })
