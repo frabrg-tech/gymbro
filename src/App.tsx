@@ -10,21 +10,23 @@ import { Train } from './screens/Train'
 import { WorkoutScreen } from './screens/Workout'
 import { You } from './screens/You'
 import { useRoute } from './ui/hooks'
+import { Scene, type SceneName } from './ui/Scene'
 import { notify, Toaster } from './ui/kit'
 
 interface Tab {
   path: string
   label: string
   icon: ComponentType<{ size?: number }>
+  scene: SceneName
   screen: ComponentType
 }
 
 const TABS: Tab[] = [
-  { path: '', label: 'Today', icon: House, screen: Today },
-  { path: 'train', label: 'Train', icon: Dumbbell, screen: Train },
-  { path: 'food', label: 'Food', icon: Utensils, screen: Food },
-  { path: 'progress', label: 'Progress', icon: ChartLine, screen: Progress },
-  { path: 'you', label: 'You', icon: UserRound, screen: You },
+  { path: '', label: 'Today', icon: House, scene: 'today', screen: Today },
+  { path: 'train', label: 'Train', icon: Dumbbell, scene: 'train', screen: Train },
+  { path: 'food', label: 'Food', icon: Utensils, scene: 'food', screen: Food },
+  { path: 'progress', label: 'Progress', icon: ChartLine, scene: 'progress', screen: Progress },
+  { path: 'you', label: 'You', icon: UserRound, scene: 'you', screen: You },
 ]
 
 export function App() {
@@ -57,6 +59,7 @@ function Shell({ data }: { data: AppData }) {
   const tab = TABS.find((t) => t.path === path) ?? TABS[0]!
   return (
     <>
+      <Scene name={tab.scene} />
       <main><tab.screen /></main>
       <RestTimer />
       <nav className="tabs" aria-label="Main">

@@ -17,8 +17,8 @@ export default defineConfig({
         description: 'Your training plan, workout log and food diary.',
         display: 'standalone',
         orientation: 'portrait',
-        background_color: '#16181a',
-        theme_color: '#16181a',
+        background_color: '#1d0b3f',
+        theme_color: '#1d0b3f',
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },

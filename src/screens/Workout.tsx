@@ -15,6 +15,7 @@ import { PlateGuide } from '../ui/Bar'
 import { clock, kg, longDate, num, plural } from '../ui/format'
 import { go, useNow, useWakeLock } from '../ui/hooks'
 import { NumberField, notify, Sheet } from '../ui/kit'
+import { Scene } from '../ui/Scene'
 import { slotMeaning, slotText, weightText } from './DayPlan'
 import { ExerciseArt, HowTo } from './ExerciseInfo'
 import { WarmUpCard } from './WarmUp'
@@ -191,6 +192,7 @@ function Summary({ workout }: { workout: Workout }) {
         <a className="icon-button" href="#/" aria-label="Back to Today"><ArrowLeft /></a>
         <div><h1>{workout.name}</h1><p>{longDate(toDay(workout.startedAt))}</p></div>
       </header>
+      <section className="passed"><Scene name="today" /><h2>Mission passed</h2></section>
       <dl className="stats">
         <div><dt>Time</dt><dd>{minutes} min</dd></div>
         <div><dt>Sets</dt><dd>{sets}</dd></div>

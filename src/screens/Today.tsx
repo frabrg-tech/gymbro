@@ -10,10 +10,10 @@ import { calorieCheck, targets, total } from '../domain/nutrition'
 import { estimateMinutes, nextDay } from '../domain/program'
 import { musclesTrained, trainedDays, weekStreak } from '../domain/stats'
 import type { ProgramDay } from '../domain/types'
-import { WeekBar } from '../ui/Bar'
 import { kg, longDate, num, plural, relativeDay } from '../ui/format'
 import { go, useToday } from '../ui/hooks'
 import { Meter, notify } from '../ui/kit'
+import { WeekStars } from '../ui/WeekStars'
 import { ChooseSheet } from './ChooseSheet'
 import { SlotList } from './DayPlan'
 import { WeighInSheet } from './WeighInSheet'
@@ -56,7 +56,7 @@ export function Today() {
 
       {inProgress ? (
         <section className="card hero">
-          <p>Workout in progress</p>
+          <p>Mission in progress</p>
           <h2>{inProgress.name}</h2>
           <button className="primary" onClick={() => go(`workout/${inProgress.id}`)}>Continue workout</button>
         </section>
@@ -69,7 +69,7 @@ export function Today() {
         </section>
       ) : (
         <section className="card hero">
-          <p>Next workout, about {estimateMinutes(up.slots)} min</p>
+          <p>Next mission, about {estimateMinutes(up.slots)} min</p>
           <h2>{up.name}</h2>
           <SlotList slots={up.slots} setup={profile.setup} />
           {stillTired && <p className="muted">You trained these muscles yesterday. Tomorrow is a better day for this one.</p>}
@@ -83,8 +83,8 @@ export function Today() {
           <h2>This week</h2>
           <span className="tnum"><b>{thisWeek}</b> of {perWeek}</span>
         </div>
-        <WeekBar done={thisWeek} target={perWeek} />
-        <p className="muted">{streak > 0 ? `${plural(streak, 'full week')} in a row.` : 'Every workout loads a plate. Fill the bar by Sunday.'}</p>
+        <WeekStars done={thisWeek} target={perWeek} />
+        <p className="muted">{streak > 0 ? `${plural(streak, 'full week')} in a row.` : 'Every workout earns a star. Get them all by Sunday.'}</p>
       </section>
 
       {change && (
