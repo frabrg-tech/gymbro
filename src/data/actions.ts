@@ -70,20 +70,22 @@ export async function startWorkout(day: ProgramDay): Promise<Workout> {
 
 export const editWorkout = (id: string, change: (w: Workout) => void) => db.workouts.where('id').equals(id).modify(change)
 
-/** Keeps the swap in the program too, so the next session has it. */
-export async function swapExercise(workoutId: string, index: number, exerciseId: string): Promise<void> {
+/** With `keep`, the program changes too, so the next session has it. */
+export async function replaceExercise(workoutId: string, index: number, exerciseId: string, keep: boolean): Promise<void> {
   const { profile, bodyKg } = await current()
   const slot: Slot = { exerciseId, ...prescribe(exercise(exerciseId), profile, toDay(Date.now())) }
   const entry = entryFor(slot, await finishedWorkouts(), profile, bodyKg)
   await db.transaction('rw', db.workouts, db.program, async () => {
     const workout = await db.workouts.get(workoutId)
-    const old = workout?.entries[index]?.slot.exerciseId
+    const old = workout?.entries[index]
     if (!workout || !old) return
-    workout.entries[index] = entry
+    const planned = old.plannedId ?? old.slot.exerciseId
+    workout.entries[index] = keep || planned === exerciseId ? entry : { ...entry, plannedId: planned }
     await db.workouts.put(workout)
+    if (!keep) return
     await db.program.where('key').equals(ONLY_KEY).modify((p) => {
       const day = p.days.find((d) => d.id === workout.programDayId)
-      const at = day?.slots.findIndex((s) => s.exerciseId === old) ?? -1
+      const at = day?.slots.findIndex((s) => s.exerciseId === planned) ?? -1
       if (day && at >= 0) day.slots[at] = slot
     })
   })

@@ -242,12 +242,19 @@ function personalNotes(p: Profile, today: Day): string[] {
   return notes
 }
 
+/** Everything someone can do with their equipment and joints. In a gym, exercises without a machine come last. */
+export function options(p: Profile, taken: string[]): Exercise[] {
+  const fit = EXERCISES.filter((e) => !taken.includes(e.id) && !e.stresses.some((j) => p.protect.includes(j)))
+  const spare = p.setup === 'gym' ? fit.filter((e) => !e.setups.includes('gym') && e.setups.includes('dumbbells')) : []
+  return [...fit.filter((e) => e.setups.includes(p.setup)), ...spare]
+}
+
+/** Other exercises for the same muscles, the closest ones first. */
 export function alternatives(exerciseId: string, p: Profile, taken: string[]): Exercise[] {
-  const current = exercise(exerciseId)
-  const fit = EXERCISES.filter((e) => e.id !== exerciseId && !taken.includes(e.id) && e.setups.includes(p.setup) && !e.stresses.some((j) => p.protect.includes(j)))
-  const same = fit.filter((e) => e.pattern === current.pattern)
-  const similar = fit.filter((e) => e.pattern !== current.pattern && e.muscles[0] === current.muscles[0])
-  return [...same, ...similar]
+  const { pattern, muscles } = exercise(exerciseId)
+  const fit = options(p, [...taken, exerciseId]).filter((e) => e.pattern === pattern || e.muscles[0] === muscles[0])
+  const rank = (e: Exercise) => Number(!e.setups.includes(p.setup)) * 2 + Number(e.pattern !== pattern)
+  return fit.sort((a, b) => rank(a) - rank(b))
 }
 
 /** Workouts outside the plan, such as a chest-only day, do not move it forward. */

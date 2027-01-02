@@ -196,6 +196,7 @@ function LoadBehind({ load, j }: { load: Load; j: Joints }) {
       return line(load.from, hand, 4, 'scene')
     case 'sled': {
       const toe = j.toes[0]
+      if (load.toes) return line([toe[0] + 6, toe[1] + 2], [toe[0] - 9, toe[1] - 19], 6, 'metal')
       const [dx, dy] = [toe[0] - foot[0], toe[1] - foot[1]]
       const sole: Point = [-dy * 0.45, dx * 0.45]
       return line([foot[0] - dx * 1.3 + sole[0], foot[1] - dy * 1.3 + sole[1]], [foot[0] + dx * 1.9 + sole[0], foot[1] + dy * 1.9 + sole[1]], 6, 'metal')
