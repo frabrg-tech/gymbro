@@ -119,6 +119,7 @@ test('replaces a machine that is not there, by body part and only for today', as
   await page.getByRole('button', { name: /^Calf raise machine/ }).click()
   await page.getByRole('button', { name: 'Replace Calf raise machine' }).click()
   await page.getByRole('button', { name: /^Seated calf raise/ }).click()
+  await expect(page.getByRole('region', { name: 'Seated calf raise machine' })).toBeVisible()
   await page.getByRole('button', { name: 'Finish', exact: true }).click()
   await page.getByRole('button', { name: 'Discard workout' }).click()
   await expect(page.getByRole('button', { name: /^Calf raise machine/ })).toBeVisible()
@@ -134,8 +135,11 @@ test('skips an exercise, or the rest of one, without losing what was done', asyn
   await expect(page.getByRole('button', { name: /^Goblet squat.*3 × 8–12/ })).toBeVisible()
   await page.getByRole('button', { name: /^Goblet squat/ }).click()
   await page.getByRole('button', { name: 'Skip Goblet squat' }).click()
+  const skipped = page.getByRole('button', { name: /^Goblet squat.*Skipped today/ })
+  // It shows once it is saved. Reloading before that would cancel the save.
+  await expect(skipped).toBeVisible()
   await page.reload()
-  await expect(page.getByRole('button', { name: /^Goblet squat.*Skipped today/ })).toBeVisible()
+  await expect(skipped).toBeVisible()
 
   await page.getByRole('button', { name: 'Set 1 done' }).click()
   await page.getByRole('button', { name: 'Skip the rest of Machine chest press' }).click()
@@ -153,7 +157,12 @@ test('skips an exercise, or the rest of one, without losing what was done', asyn
 test('does not save a workout in which everything was skipped', async ({ page }) => {
   await setUp(page)
   await page.getByRole('button', { name: 'Start workout' }).click()
-  for (const skip = page.getByRole('button', { name: /^Skip / }); await skip.count(); ) await skip.click()
+  const skipped = page.getByRole('button', { name: /Skipped today/ })
+  const exercises = await page.locator('.entry.closed').count() + 1
+  for (let done = 0; done < exercises; done++) {
+    await page.getByRole('button', { name: /^Skip / }).click()
+    await expect(skipped).toHaveCount(done + 1)
+  }
   await expect(page.getByRole('button', { name: 'Finish workout' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Finish', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'No sets logged yet' })).toBeVisible()
