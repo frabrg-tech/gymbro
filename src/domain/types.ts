@@ -137,7 +137,19 @@ export interface FoodEntry extends Nutrients {
   name: string
   /** `null` when the entry was typed in as plain calories. */
   grams: number | null
+  /** The amount as it was entered, such as `3 biscuits`. Missing when that was grams. */
+  amount?: string
   addedAt: number
+}
+
+/** A way to count a food without scales. */
+export interface Unit {
+  /** One of it, such as `biscuit` or `teaspoon`. */
+  one: string
+  /** Zero while nobody knows. */
+  grams: number
+  /** Whether the weight is a usual one, printed on the label, or worked out by counting the pack. */
+  from: 'typical' | 'label' | 'pack'
 }
 
 export interface Food {
@@ -145,13 +157,19 @@ export interface Food {
   name: string
   per100: Nutrients
   /** A typical portion, used as the starting amount. */
-  portion: { grams: number; label: string }
+  portion: { grams: number }
+  /** Easiest first. Missing on products saved before there were units. */
+  units?: Unit[]
+  /** What the whole pack weighs in grams. */
+  pack?: number
 }
 
 /** A food the user has logged, kept for quick reuse. */
 export interface UsedFood extends Food {
   usedAt: number
   lastGrams: number
+  /** `g` for grams. Missing on foods saved before there were units. */
+  lastUnit?: string
 }
 
 export type Goal = { id: string; createdAt: number; by: Day | null } & (

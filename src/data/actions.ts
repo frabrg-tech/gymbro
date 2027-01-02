@@ -4,6 +4,7 @@ import { buildProgram, prescribe } from '../domain/program'
 import { advise, freshSets } from '../domain/progression'
 import { scale } from '../domain/nutrition'
 import { planWarmUp } from '../domain/warmUp'
+import { amountText, GRAMS } from '../domain/units'
 import type { Day, Entry, Food, FoodEntry, Goal, MealSlot, Nutrients, Profile, ProgramDay, Slot, Workout } from '../domain/types'
 import { db, newId, only, ONLY_KEY } from './db'
 
@@ -100,10 +101,14 @@ export const deleteWorkout = (id: string) => db.workouts.delete(id)
 
 const entry = (e: Omit<FoodEntry, 'id' | 'addedAt'>): FoodEntry => ({ ...e, id: newId(), addedAt: Date.now() })
 
-export async function logFood(food: Food, grams: number, day: Day, meal: MealSlot): Promise<void> {
+/** `count` is in grams when `unit` is `GRAMS`, and otherwise in one of the units of the food. */
+export async function logFood(food: Food, count: number, unit: string, day: Day, meal: MealSlot): Promise<void> {
+  const size = unit === GRAMS ? 1 : food.units?.find((u) => u.one === unit)?.grams
+  if (!size) throw new Error(`${food.name} has no weight for "${unit}".`)
+  const grams = count * size
   await db.transaction('rw', db.foodLog, db.foods, async () => {
-    await db.foodLog.add(entry({ day, meal, name: food.name, grams, ...scale(food.per100, grams) }))
-    await db.foods.put({ id: food.id, name: food.name, per100: food.per100, portion: food.portion, usedAt: Date.now(), lastGrams: grams })
+    await db.foodLog.add(entry({ day, meal, name: food.name, grams, ...(unit !== GRAMS && { amount: amountText(count, unit) }), ...scale(food.per100, grams) }))
+    await db.foods.put({ ...food, usedAt: Date.now(), lastGrams: grams, lastUnit: unit })
   })
 }
 

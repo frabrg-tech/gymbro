@@ -1,17 +1,19 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ChevronLeft, ChevronRight, Plus, Search, X } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { ChevronLeft, ChevronRight, Minus, Plus, ScanBarcode, Search, X } from 'lucide-react'
+import { useRef, useState, type FormEvent } from 'react'
 import { copyMeal, logCalories, logFood, removeFood, restoreFood } from '../data/actions'
 import { db } from '../data/db'
-import { searchOnline } from '../data/openFoodFacts'
+import { isBarcode, productId, searchOnline } from '../data/openFoodFacts'
 import { useApp } from '../data/useAppData'
 import { shiftDay } from '../domain/dates'
 import { FOODS, searchFoods } from '../domain/foods'
 import { scale, targets, total } from '../domain/nutrition'
 import type { Day, Food as FoodItem, FoodEntry, MealSlot } from '../domain/types'
+import { amountText, canCountPack, GRAMS, many, startAmount, stepOf, unitsFor } from '../domain/units'
 import { MEAL_LABEL, MEALS, num, relativeDay } from '../ui/format'
 import { useToday } from '../ui/hooks'
-import { Meter, NumberField, notify, Sheet } from '../ui/kit'
+import { Choice, Meter, NumberField, notify, Sheet } from '../ui/kit'
+import { Scanner } from './Scanner'
 
 export function Food() {
   const { profile, bodyKg } = useApp()
@@ -63,7 +65,7 @@ export function Food() {
               <ul className="foods">
                 {list.map((f) => (
                   <li key={f.id}>
-                    <span>{f.name}<small className="tnum">{f.grams !== null && `${num(f.grams)} g, `}{num(f.kcal)} kcal, {num(f.protein)} g protein</small></span>
+                    <span>{f.name}<small className="tnum">{f.grams !== null && (f.amount ? `${f.amount} (${num(f.grams)} g), ` : `${num(f.grams)} g, `)}{num(f.kcal)} kcal, {num(f.protein)} g protein</small></span>
                     <button className="icon-button" aria-label={`Remove ${f.name}`} onClick={() => remove(f)}><X size={18} /></button>
                   </li>
                 ))}
@@ -82,46 +84,74 @@ export function Food() {
 }
 
 type Online = { state: 'idle' } | { state: 'loading' } | { state: 'failed' } | { state: 'ready'; query: string; foods: FoodItem[] }
-type View = { kind: 'search' } | { kind: 'portion'; food: FoodItem; grams: number } | { kind: 'manual' }
+type View = { kind: 'search' } | { kind: 'scan' } | { kind: 'portion'; food: FoodItem } | { kind: 'manual' }
 
 const RECENT = 12
+const BUILT_IN = new Map(FOODS.map((f) => [f.id, f]))
 
 function AddFood({ meal, day, onClose }: { meal: MealSlot; day: Day; onClose: () => void }) {
   const [view, setView] = useState<View>({ kind: 'search' })
   const [query, setQuery] = useState('')
   const [online, setOnline] = useState<Online>({ state: 'idle' })
-  const used = useLiveQuery(() => db.foods.orderBy('usedAt').reverse().toArray()) ?? []
-  const lastGrams = new Map(used.map((f) => [f.id, f.lastGrams]))
+  /** Counts lookups, so a slow answer cannot replace what was asked for later. */
+  const lookups = useRef(0)
+  const saves = useLiveQuery(() => db.foods.orderBy('usedAt').reverse().toArray()) ?? []
+  // Foods saved by an older version have no units yet.
+  const used = saves.map((f) => ({ ...f, ...(BUILT_IN.get(f.id) ?? { units: f.units ?? unitsFor({ name: f.name }) }) }))
+  const byId = new Map(used.map((f) => [f.id, f]))
 
-  const known = [...used, ...FOODS.filter((f) => !lastGrams.has(f.id))]
+  const known = [...used, ...FOODS.filter((f) => !byId.has(f.id))]
   const local = query.trim() ? searchFoods(known, query) : used.slice(0, RECENT)
-  const found = online.state === 'ready' && online.query === query.trim() ? online.foods.filter((f) => !local.some((l) => l.id === f.id)) : []
+  const found = online.state === 'ready' && online.query === query.trim() ? online.foods.filter((f) => !local.some((l) => l.id === f.id)).map((f) => byId.get(f.id) ?? f) : []
 
-  const lookUp = async (e: FormEvent) => {
-    e.preventDefault()
-    const q = query.trim()
-    if (q.length < 2) return
+  /** Returns `null` when it failed or something else was asked for in the meantime. */
+  const ask = async (q: string): Promise<FoodItem[] | null> => {
+    const mine = ++lookups.current
     setOnline({ state: 'loading' })
     try {
-      setOnline({ state: 'ready', query: q, foods: await searchOnline(q) })
+      const foods = await searchOnline(q)
+      if (mine !== lookups.current) return null
+      setOnline({ state: 'ready', query: q, foods })
+      return foods
     } catch {
-      setOnline({ state: 'failed' })
+      if (mine === lookups.current) setOnline({ state: 'failed' })
+      return null
     }
+  }
+  const lookUp = (e: FormEvent) => {
+    e.preventDefault()
+    const q = query.trim()
+    if (q.length >= 2) void ask(q)
+  }
+  const open = (food: FoodItem) => setView({ kind: 'portion', food })
+  const scanned = async (code: string) => {
+    const before = saves.find((f) => f.id === productId(code))
+    // A product scanned before opens without a connection.
+    if (before?.units) return open(before)
+    setView({ kind: 'search' })
+    setQuery(code)
+    const product = (await ask(code))?.[0]
+    if (product) setView((v) => (v.kind === 'search' ? { kind: 'portion', food: product } : v))
+  }
+  const back = () => {
+    if (isBarcode(query.trim())) setQuery('')
+    setView({ kind: 'search' })
   }
   const saved = () => {
     notify(`Added to ${MEAL_LABEL[meal].toLowerCase()}`)
     onClose()
   }
-  const open = (food: FoodItem) => setView({ kind: 'portion', food, grams: lastGrams.get(food.id) ?? food.portion.grams })
   const row = (f: FoodItem) => (
     <li key={f.id}><button onClick={() => open(f)}><span><b>{f.name}</b><small className="tnum">{num(f.per100.kcal)} kcal, {num(f.per100.protein)} g protein per 100 g</small></span></button></li>
   )
 
-  if (view.kind === 'portion') return <Sheet title={view.food.name} onClose={onClose}><Portion food={view.food} start={view.grams} onBack={() => setView({ kind: 'search' })} onSave={async (grams) => { await logFood(view.food, grams, day, meal); saved() }} /></Sheet>
-  if (view.kind === 'manual') return <Sheet title="Enter calories" onClose={onClose}><Manual name={query} onBack={() => setView({ kind: 'search' })} onSave={async (name, n) => { await logCalories(name, n, day, meal); saved() }} /></Sheet>
+  if (view.kind === 'scan') return <Sheet title="Scan a barcode" onClose={onClose}><Scanner onCode={scanned} onBack={back} /></Sheet>
+  if (view.kind === 'portion') return <Sheet title={view.food.name} onClose={onClose}><Portion food={view.food} start={startAmount(view.food, byId.get(view.food.id))} onBack={back} onSave={async (food, count, unit) => { await logFood(food, count, unit, day, meal); saved() }} /></Sheet>
+  if (view.kind === 'manual') return <Sheet title="Enter calories" onClose={onClose}><Manual name={isBarcode(query.trim()) ? '' : query} onBack={() => setView({ kind: 'search' })} onSave={async (name, n) => { await logCalories(name, n, day, meal); saved() }} /></Sheet>
 
   return (
     <Sheet title={`Add to ${MEAL_LABEL[meal].toLowerCase()}`} onClose={onClose}>
+      <button onClick={() => setView({ kind: 'scan' })}><ScanBarcode size={20} aria-hidden="true" /> Scan a barcode</button>
       <form onSubmit={lookUp} className="search" role="search">
         <label htmlFor="food-search" className="sr-only">Food name or barcode number</label>
         <input id="food-search" type="search" autoFocus autoComplete="off" placeholder="Food name or barcode number" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -131,24 +161,62 @@ function AddFood({ meal, day, onClose }: { meal: MealSlot; day: Day; onClose: ()
       <ul className="list">{local.map(row)}{found.map(row)}</ul>
       <div role="status">
         {online.state === 'failed' && <p className="error">The product search did not answer. Check your connection and try again, or enter the calories yourself.</p>}
-        {online.state === 'ready' && online.query === query.trim() && found.length === 0 && <p className="muted">No branded products found.</p>}
+        {online.state === 'ready' && online.query === query.trim() && found.length === 0 && (
+          <p className="muted">{isBarcode(online.query) ? 'This product is not in the database, or its calories are missing. Search for it by name, or enter the calories from the label.' : 'No branded products found.'}</p>
+        )}
       </div>
       <button onClick={() => setView({ kind: 'manual' })}>Enter calories yourself</button>
     </Sheet>
   )
 }
 
-function Portion({ food, start, onBack, onSave }: { food: FoodItem; start: number; onBack: () => void; onSave: (grams: number) => void }) {
-  const [grams, setGrams] = useState<number | null>(start)
-  const valid = grams !== null && grams > 0
-  const n = scale(food.per100, grams ?? 0)
-  const { portion } = food
+const capital = (s: string) => s[0]!.toUpperCase() + s.slice(1)
+/** A tap on a button does not always leave the text field, which would then keep showing the old number. */
+const leaveField = () => document.activeElement instanceof HTMLInputElement && document.activeElement.blur()
+
+function Portion({ food, start, onBack, onSave }: { food: FoodItem; start: { unit: string; count: number }; onBack: () => void; onSave: (food: FoodItem, count: number, unit: string) => void }) {
+  const [unitId, setUnitId] = useState(start.unit)
+  const [count, setCount] = useState<number | null>(start.count)
+  /** Weights worked out by counting the pack, by unit. */
+  const [counted, setCounted] = useState<Record<string, number>>({})
+  const units = (food.units ?? []).map((u) => (counted[u.one] ? { ...u, grams: counted[u.one]!, from: 'pack' as const } : u))
+  const unit = units.find((u) => u.one === unitId)
+  const grams = (count ?? 0) * (unit ? unit.grams : 1)
+  const valid = grams > 0 && grams <= 5000
+  const n = scale(food.per100, grams)
+  const name = unit ? many(unit.one) : 'grams'
+
+  const pick = (next: string) => {
+    setCount(next === GRAMS ? Math.round(grams) || food.portion.grams : next === start.unit ? start.count : 1)
+    setUnitId(next)
+  }
+  const set = (to: number) => {
+    leaveField()
+    setCount(to)
+  }
+  const step = unit ? stepOf(unit) : 0
+
   return (
-    <form onSubmit={(e) => { e.preventDefault(); if (valid) onSave(grams) }}>
-      <NumberField label="Amount" suffix="g" value={grams} max={5000} onChange={setGrams} autoFocus />
-      <div className="chips">
-        {[0.5, 1, 2].map((m) => <button type="button" key={m} onClick={() => setGrams(portion.grams * m)}>{num(portion.grams * m)} g{m === 1 && portion.label !== `${portion.grams} g` && ` (${portion.label})`}</button>)}
+    <form onSubmit={(e) => { e.preventDefault(); if (valid) onSave({ ...food, units }, count!, unitId) }}>
+      {units.length > 0 && <Choice label="Count it in" value={unitId} onChange={pick} options={[...units.map((u) => ({ value: u.one, label: capital(many(u.one)) })), { value: GRAMS, label: 'Grams' }]} />}
+      <div className={unit && 'stepper'}>
+        {unit && <button type="button" aria-label="Less" disabled={!count || count <= step} onClick={() => set((count ?? 0) - step)}><Minus /></button>}
+        <NumberField key={unitId} label={`How many ${name}?`} value={count} max={5000} onChange={setCount} />
+        {unit && <button type="button" aria-label="More" onClick={() => set((count ?? 0) + step)}><Plus /></button>}
       </div>
+      {!unit && <div className="chips">{[0.5, 1, 2].map((m) => <button type="button" key={m} onClick={() => set(food.portion.grams * m)}>{num(food.portion.grams * m)} g</button>)}</div>}
+      {unit && canCountPack(food, unit) && (
+        <div className="pack">
+          <NumberField
+            label={`How many ${name} are in a full pack?${unit.grams ? ' (optional)' : ''}`}
+            value={unit.from === 'pack' ? Math.round(food.pack! / unit.grams) : null}
+            max={500}
+            onChange={(pieces) => setCounted((c) => ({ ...c, [unit.one]: pieces ? food.pack! / pieces : 0 }))}
+          />
+          <p className="hint">{unit.from === 'pack' ? `The pack is ${num(food.pack!)} g, so one is ${num(unit.grams)} g. This is saved for next time.` : `The pack is ${num(food.pack!)} g. ${unit.grams ? `One usually weighs about ${num(unit.grams)} g, but` : 'With'} the number in the pack ${unit.grams ? 'makes it exact' : 'we can work out the weight of one'}.`}</p>
+        </div>
+      )}
+      {unit && valid && <p className="muted" role="status">{capital(amountText(count!, unit.one))} {unit.from === 'typical' ? 'is about' : 'is'} {num(grams)} g{unit.one.endsWith('spoon') && ', for a level spoon'}.</p>}
       <dl className="stats">
         <div><dt>Calories</dt><dd>{num(n.kcal)}</dd></div>
         <div><dt>Protein</dt><dd>{num(n.protein)} g</dd></div>
